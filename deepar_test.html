@@ -1,1 +1,122 @@
-dfadfc5af1e7b16a5d903f8fac92bf7c0f8a47711481bdb0ae29998a09b2dd3e74ab38a783de01d0
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <title>Dori — DeepAR Test</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: #141118;
+      color: #fff;
+      font-family: system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+    }
+    #ar-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .hud {
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      bottom: 18px;
+      display: flex;
+      gap: 8px;
+      justify-content: center;
+      flex-wrap: wrap;
+      z-index: 10;
+    }
+    button {
+      border: 1px solid rgba(255,255,255,0.22);
+      background: rgba(25,21,31,0.85);
+      color: #fff;
+      padding: 10px 14px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    #status {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(0,0,0,0.55);
+      font-size: 12px;
+      z-index: 10;
+    }
+  </style>
+</head>
+<body>
+  <div id="status">Loading DeepAR...</div>
+  <canvas id="ar-canvas"></canvas>
+  <div class="hud">
+    <button id="startBtn" type="button">Start Camera</button>
+    <button id="clearEffectBtn" type="button">No Effect</button>
+    <button id="effectInputBtn" type="button">Load .deepar File</button>
+    <input id="effectFile" type="file" accept=".deepar" hidden />
+  </div>
+
+  <script type="module">
+    import * as deepar from 'https://cdn.jsdelivr.net/npm/deepar@5.6.3/js/deepar.js';
+
+    const LICENSE_KEY = 'dfadfc5af1e7b16a5d903f8fac92bf7c0f8a47711481bdb0ae29998a09b2dd3e74ab38a783de01d0';
+    const statusEl = document.getElementById('status');
+    const canvas = document.getElementById('ar-canvas');
+    const effectFile = document.getElementById('effectFile');
+
+    let deepAR = null;
+
+    async function initDeepAR() {
+      canvas.width = window.innerWidth * Math.min(window.devicePixelRatio || 1, 2);
+      canvas.height = window.innerHeight * Math.min(window.devicePixelRatio || 1, 2);
+
+      deepAR = await deepar.initialize({
+        licenseKey: LICENSE_KEY,
+        canvas,
+        additionalOptions: {
+          cameraConfig: {
+            facingMode: 'user',
+            resolution: { width: 1280, height: 720 }
+          }
+        }
+      });
+
+      statusEl.textContent = 'DeepAR Ready ✓';
+    }
+
+    document.getElementById('startBtn').addEventListener('click', async () => {
+      try {
+        if (!deepAR) await initDeepAR();
+        await deepAR.startVideo();
+        statusEl.textContent = 'Camera Live ✓';
+      } catch (err) {
+        statusEl.textContent = 'Error: ' + (err?.message || err);
+      }
+    });
+
+    document.getElementById('clearEffectBtn').addEventListener('click', async () => {
+      if (!deepAR) return;
+      await deepAR.clearEffect();
+      statusEl.textContent = 'Effect cleared';
+    });
+
+    document.getElementById('effectInputBtn').addEventListener('click', () => effectFile.click());
+    effectFile.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file || !deepAR) return;
+      const url = URL.createObjectURL(file);
+      await deepAR.switchEffect(url);
+      statusEl.textContent = 'Loaded: ' + file.name;
+    });
+  </script>
+</body>
+</html>
