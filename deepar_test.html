@@ -66,57 +66,70 @@
   </div>
 
   <script type="module">
-    import * as deepar from 'https://cdn.jsdelivr.net/npm/deepar@5.6.3/js/deepar.js';
+  import * as DeepARMod from 'https://cdn.jsdelivr.net/npm/deepar@5.6.3/js/deepar.js';
 
-    const LICENSE_KEY = 'dfadfc5af1e7b16a5d903f8fac92bf7c0f8a47711481bdb0ae29998a09b2dd3e74ab38a783de01d0';
-    const statusEl = document.getElementById('status');
-    const canvas = document.getElementById('ar-canvas');
-    const effectFile = document.getElementById('effectFile');
+  const LICENSE_KEY = 'PASTE_YOUR_DEEPAR_LICENSE_KEY_HERE';
+  const statusEl = document.getElementById('status');
+  const canvas = document.getElementById('ar-canvas');
+  const effectFile = document.getElementById('effectFile');
 
-    let deepAR = null;
+  let deepAR = null;
 
-    async function initDeepAR() {
-      canvas.width = window.innerWidth * Math.min(window.devicePixelRatio || 1, 2);
-      canvas.height = window.innerHeight * Math.min(window.devicePixelRatio || 1, 2);
+  function resolveDeepARApi(mod) {
+    if (mod && typeof mod.initialize === 'function') return mod;
+    if (mod && mod.default && typeof mod.default.initialize === 'function') return mod.default;
+    if (window.deepar && typeof window.deepar.initialize === 'function') return window.deepar;
+    return null;
+  }
 
-      deepAR = await deepar.initialize({
-        licenseKey: LICENSE_KEY,
-        canvas,
-        additionalOptions: {
-          cameraConfig: {
-            facingMode: 'user',
-            resolution: { width: 1280, height: 720 }
-          }
-        }
-      });
-
-      statusEl.textContent = 'DeepAR Ready ✓';
+  async function initDeepAR() {
+    const api = resolveDeepARApi(DeepARMod);
+    if (!api) {
+      throw new Error('DeepAR SDK exports mismatch (check Setup Guide version on developer.deepar.ai)');
     }
 
-    document.getElementById('startBtn').addEventListener('click', async () => {
-      try {
-        if (!deepAR) await initDeepAR();
-        await deepAR.startVideo();
-        statusEl.textContent = 'Camera Live ✓';
-      } catch (err) {
-        statusEl.textContent = 'Error: ' + (err?.message || err);
+    canvas.width = Math.round(window.innerWidth * Math.min(window.devicePixelRatio || 1, 2));
+    canvas.height = Math.round(window.innerHeight * Math.min(window.devicePixelRatio || 1, 2));
+
+    deepAR = await api.initialize({
+      licenseKey: LICENSE_KEY,
+      canvas,
+      additionalOptions: {
+        cameraConfig: {
+          facingMode: 'user',
+          resolution: { width: 1280, height: 720 }
+        }
       }
     });
 
-    document.getElementById('clearEffectBtn').addEventListener('click', async () => {
-      if (!deepAR) return;
-      await deepAR.clearEffect();
-      statusEl.textContent = 'Effect cleared';
-    });
+    statusEl.textContent = 'DeepAR Ready ✓';
+  }
 
-    document.getElementById('effectInputBtn').addEventListener('click', () => effectFile.click());
-    effectFile.addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
-      if (!file || !deepAR) return;
-      const url = URL.createObjectURL(file);
-      await deepAR.switchEffect(url);
-      statusEl.textContent = 'Loaded: ' + file.name;
-    });
-  </script>
+  document.getElementById('startBtn').addEventListener('click', async () => {
+    try {
+      if (!deepAR) await initDeepAR();
+      await deepAR.startVideo();
+      statusEl.textContent = 'Camera Live ✓';
+    } catch (err) {
+      statusEl.textContent = 'Error: ' + (err?.message || err);
+    }
+  });
+
+  document.getElementById('clearEffectBtn').addEventListener('click', async () => {
+    if (!deepAR) return;
+    await deepAR.clearEffect();
+    statusEl.textContent = 'Effect cleared';
+  });
+
+  document.getElementById('effectInputBtn').addEventListener('click', () => effectFile.click());
+  effectFile.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !deepAR) return;
+    const url = URL.createObjectURL(file);
+    await deepAR.switchEffect(url);
+    statusEl.textContent = 'Loaded: ' + file.name;
+  });
+</script>
+
 </body>
 </html>
