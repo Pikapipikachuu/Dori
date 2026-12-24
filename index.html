@@ -524,14 +524,16 @@
     /* =========================================================================
        6. IN-CHAT GAMES (Tic-Tac-Toe, Truth/Dare, This or That, Polls/Quiz)
        ========================================================================= */
+        .msg-row { flex-shrink: 0; }
     .game-bubble {
       display: flex !important; flex-direction: column; align-items: stretch !important; gap: 8px;
       padding: 12px !important; width: min(80vw, 298px); border-radius: 22px !important;
       background: var(--surface) !important; color: var(--text-main) !important;
       border: 1.5px solid var(--border-strong) !important;
       box-shadow: var(--shadow-soft), inset 0 1.5px 0 rgba(255, 255, 255, 0.35) !important;
-      cursor: default;
+      overflow: visible !important; flex-shrink: 0; height: auto !important; cursor: default;
     }
+
     .game-bubble:active { transform: none !important; }
     .game-bubble.flip-anim { animation: cardFlipIn 0.44s var(--ease-spring); }
     .game-hdr { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 0.68rem; font-weight: 700; color: var(--text-soft); }
@@ -546,8 +548,8 @@
     .ttt-change-chip { padding: 5px 8px; border-radius: 10px; border: 1px dashed var(--border-strong); background: transparent; color: var(--accent); font-size: 0.66rem; font-weight: 700; cursor: pointer; transition: transform 0.14s var(--ease-spring), background 0.2s ease; }
     .ttt-change-chip:active { transform: scale(0.92); background: var(--accent-soft); }
     .ttt-score-strip { display: flex; align-items: center; justify-content: space-between; font-size: 0.67rem; font-weight: 700; color: var(--text-muted); padding: 0 3px; }
-    .ttt-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; padding: 2px 0; }
-    .ttt-cell { aspect-ratio: 1 / 1; border-radius: 16px; border: 1.6px solid var(--border-strong); background: var(--surface-elev); color: var(--accent); display: flex; align-items: center; justify-content: center; cursor: pointer; font-size: 1.9rem; font-weight: 700; line-height: 1; box-shadow: var(--key-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.35); transition: transform 0.16s var(--ease-spring), background 0.2s ease, border-color 0.2s ease; }
+    .ttt-grid { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 72px); gap: 7px; padding: 2px 0; width: 100%; min-height: 234px; flex-shrink: 0; }
+    .ttt-cell { height: 72px; min-height: 72px; width: 100%; border-radius: 16px; border: 1.6px solid var(--border-strong); background: var(--surface-elev); color: var(--accent); display: flex; align-items: center; justify-content: center; cursor: pointer; font-size: 1.9rem; font-weight: 700; line-height: 1; box-shadow: var(--key-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.35); transition: transform 0.16s var(--ease-spring), background 0.2s ease, border-color 0.2s ease; }
     .ttt-cell:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); }
     .ttt-cell:active:not(:disabled) { transform: scale(0.86); box-shadow: none; }
     .ttt-cell:disabled { cursor: default; }
@@ -2159,7 +2161,7 @@
       document.getElementById('cycle-random-theme-btn').addEventListener('click', (e) => { const o = THEMES.filter((t) => t.id !== state.theme); applyTheme(o[Math.floor(Math.random() * o.length)].id, e.currentTarget, true); });
       document.getElementById('logo-slot-themes').innerHTML = doriLogoSVG(24);
 
-      /* =====================================================================
+/* =====================================================================
          5. INTRO -> BIOLOGY NOTES DECOY -> CHAT
          ===================================================================== */
       const introScreen = document.getElementById('intro-screen');
@@ -2221,6 +2223,20 @@
         doriWord.classList.remove('tap-pulse'); void doriWord.offsetWidth; doriWord.classList.add('tap-pulse');
         setTimeout(dismissIntroToNotes, 160);
       });
+
+      function markUnreadIncomingAsSeen() {
+        if (!fb.live || document.hidden || !state.unlocked) return;
+        state.messages.forEach((m) => {
+          if (m.sender === 'them' && !m.isDora && m.status !== 'seen' && m.type !== 'call_log') {
+            const prevStatus = m.status;
+            m.status = 'seen';
+            Promise.resolve(fbUpdateMessageFields(m.id, { status: 'seen' }))
+              .then((ok) => { if (ok === false) m.status = prevStatus; })
+              .catch(() => { m.status = prevStatus; });
+          }
+        });
+      }
+
       function unlockChat() {
         dismissIntroToNotes();
         state.unlocked = true;
@@ -2334,6 +2350,7 @@
         requestAnimationFrame(loop);
       }
 
+
       /* =====================================================================
          6. PROFILE, HELPERS & ALL 3 IN-CHAT GAMES (TTT, TOD, TOT) + POLLS
          ===================================================================== */
@@ -2432,8 +2449,10 @@
         const myMark = state.tttMySide || sidesMap[myId] || null;
         const otherEntries = Object.entries(sidesMap).filter(([u]) => u !== myId);
         const partnerMark = otherEntries.length ? otherEntries[0][1] : (myMark ? (myMark === 'X' ? 'O' : 'X') : null);
-        const sideConflict = !!(myMark && otherEntries.length && otherEntries[0][1] === myMark);
-        const showSidePick = tttEditingSideIds.has(msg.id) || !myMark || sideConflict;
+                const sideConflict = !!(myMark && otherEntries.length && otherEntries[0][1] === myMark);
+        const gameInProgress = cells.some(Boolean) && !res;
+        if (gameInProgress && myMark && !sideConflict) tttEditingSideIds.delete(msg.id);
+        const showSidePick = (tttEditingSideIds.has(msg.id) && !gameInProgress) || !myMark || sideConflict;
 
         // Track newly placed cells across snapshots so BOTH players see the bouncy stamp animation!
         const prevCells = tttPrevCellsMap.get(msg.id) || new Array(9).fill(null);
@@ -2455,9 +2474,14 @@
           b.textContent = sym === 'X' ? '✕ Cross' : '◯ Gola';
           b.disabled = !showSidePick;
           bStop(b);
-          b.addEventListener('click', (e) => {
+                    b.addEventListener('click', (e) => {
             e.stopPropagation();
+            if (gameInProgress && myMark && !sideConflict) {
+              showAppToast('Game khatam hone ke baad hi side change hogi 🔒');
+              return;
+            }
             if (fb.live && otherEntries.length && otherEntries[0][1] === sym) {
+
               showAppToast(`Partner ne ${sym === 'X' ? '✕' : '◯'} pehle hi lock kar liya hai!`);
               return;
             }
@@ -2473,7 +2497,7 @@
           });
           sideRow.appendChild(b);
         });
-        if (myMark && !showSidePick) {
+        if (myMark && !showSidePick && !gameInProgress) {
           const chg = document.createElement('button'); chg.type = 'button'; chg.className = 'ttt-change-chip'; chg.textContent = '🔒 Change';
           bStop(chg);
           chg.addEventListener('click', (e) => { e.stopPropagation(); tttEditingSideIds.add(msg.id); renderMessages(); });
@@ -3355,7 +3379,7 @@
         if (state.whisperMode && isDoraCmd) showAppToast('@dora order safe rakha hai (Whisper skipped) ✦');
         clearContext(); if (fb.live) fbSetTyping(false); state.messages.push(msg); renderMessages(); scrollToBottom(true);
         if (fly) { msg.awaitingPlane = false; launchPlaneForMsg(id); } if (payload.text) checkGreetingRitual(payload.text);
-        if (fb.live) { fbSendMessage(msg).then(() => { if (isDoraCmd) showAppToast(isDoraOnlineNow() ? 'Order sent to Dora ✨' : 'Sent — Dora app me Bridge ON karo 🔌'); }).catch(() => showAppToast('Send failed — net check karo ⚠️')); return msg; }
+        if (fb.live) { fbSendMessage(msg).then(() => { if (isDoraCmd) showAppToast(isDoraOnlineNow() ? 'Order sent to Dora ✨' : 'Sent — Dora app me Bridge ON karo 🔌'); }).catch(() => { showAppToast('Send failed — reconnecting… ⚠️'); fbHardReconnect('send_fail'); }); return msg; }
         if (isDoraCmd) { setTimeout(() => { state.messages.push({ id: 'dora-' + Date.now(), sender: 'them', isDora: true, text: 'Pehle Notes Sync connect karo aur Dora app mein Dori Bridge ON karo ✦', ts: Date.now(), status: 'seen', reactions: {}, freshIn: true }); renderMessages(); scrollToBottom(false); }, 700); return msg; }
         if (noW || payload.skipPlane) return msg;
         setTimeout(() => { msg.status = 'delivered'; updateTickDOM(id, 'delivered'); }, 850);
@@ -3984,11 +4008,13 @@
       /* =====================================================================
          12. FIREBASE LIVE SYNC (Real Presence, Games, Doodle, Mini-Chat, @dora)
          ===================================================================== */
-      const fb = {
+            const fb = {
         ready: false, live: false, app: null, auth: null, db: null, mod: null, uid: null,
         roomCode: SHARED_ROOM_ID, cryptoKey: null, roomData: null, unsubs: [],
-        processedSignals: new Set(), typingTimer: null, lastTypingSent: 0, reattachTimer: null, presenceTimer: null
+        processedSignals: new Set(), typingTimer: null, lastTypingSent: 0, reattachTimer: null, presenceTimer: null,
+        lastSnapTs: 0, reconnecting: false, lastReconnectTs: 0, lastErrToastTs: 0
       };
+
 
       function isDoraOnlineNow() {
         const hb = Number(fb.roomData && fb.roomData.doraHeartbeatTs ? fb.roomData.doraHeartbeatTs : 0);
@@ -4090,6 +4116,14 @@
           return JSON.parse(new TextDecoder().decode(p));
         } catch (_) { return { type: 'text', text: '🔒 Encrypted message' }; }
       }
+      function fbCleanup() {
+        clearTimeout(fb.reattachTimer);
+        clearInterval(fb.presenceTimer); fb.presenceTimer = null;
+        fb.unsubs.forEach((f) => { try { f(); } catch (_) {} });
+        fb.unsubs = []; fb.live = false; fb.roomData = null;
+        fb.lastSnapTs = 0; fb.reconnecting = false;
+        refreshCloudUI();
+      }
 
       function refreshCloudUI() {
         document.getElementById('cloud-cfg-state').textContent = getEffectiveFirebaseConfig() ? 'Configured ✓' : 'Not Set';
@@ -4115,13 +4149,15 @@
         refreshPresenceUI();
         updateDoodleBadge();
       }
-      function fbCleanup() {
+            function fbCleanup() {
         clearTimeout(fb.reattachTimer);
         clearInterval(fb.presenceTimer); fb.presenceTimer = null;
         fb.unsubs.forEach((f) => { try { f(); } catch (_) {} });
         fb.unsubs = []; fb.live = false; fb.roomData = null;
+        fb.lastSnapTs = 0; fb.reconnecting = false;
         refreshCloudUI();
       }
+
 
       async function fbEnterRoom(rawWord, silent = false) {
         const cl = (rawWord || '').trim().toLowerCase();
@@ -4155,13 +4191,21 @@
             }
             if (!mem.includes(fb.uid)) await updateDoc(ref, { members: [...mem, fb.uid], updatedAt: Date.now() });
           }
-          fb.live = true;
+                    fb.live = true;
+          fb.lastSnapTs = Date.now();
           saveCloudSession({ word: SHARED_MAGIC_WORD, roomId: SHARED_ROOM_ID });
           subscribeToRoom(SHARED_ROOM_ID);
           if (state.unlocked) fbSetPresence(true);
           clearInterval(fb.presenceTimer);
-          fb.presenceTimer = setInterval(() => { if (fb.live && state.unlocked && !document.hidden) fbSetPresence(true); }, 20000);
+          fb.presenceTimer = setInterval(() => {
+            if (!fb.live || document.hidden || !state.unlocked) return;
+            fbSetPresence(true);
+            if (navigator.onLine && fb.lastSnapTs > 0 && (Date.now() - fb.lastSnapTs > 50000)) {
+              fbHardReconnect('stale_stream');
+            }
+          }, 20000);
           refreshCloudUI();
+
           if (!silent) { showAppToast('Sync connected ✓'); document.getElementById('cloud-modal').classList.remove('open'); }
           return true;
         } catch (err) {
@@ -4250,7 +4294,7 @@
         }
       }
 
-      async function forceCatchUpSync() {
+            async function forceCatchUpSync() {
         if (!fb.live || !fb.db || !fb.mod) return;
         try {
           const { doc, getDoc, collection, getDocs } = fb.mod;
@@ -4258,22 +4302,56 @@
             getDoc(doc(fb.db, 'dori_rooms', fb.roomCode)),
             getDocs(collection(fb.db, 'dori_rooms', fb.roomCode, 'messages'))
           ]);
-          if (rs.exists()) { fb.roomData = rs.data(); refreshCloudUI(); }
+          if (rs.exists()) { fb.roomData = rs.data(); fb.lastSnapTs = Date.now(); refreshCloudUI(); }
           const docs = []; ms.forEach((d) => docs.push({ id: d.id, ...d.data() }));
           await processMessageDocs(docs);
-        } catch (_) {}
+          if (state.unlocked && !document.hidden) markUnreadIncomingAsSeen();
+        } catch (err) {
+          if (state.unlocked && Date.now() - fb.lastErrToastTs > 15000) {
+            fb.lastErrToastTs = Date.now();
+            showAppToast(`Sync reconnect try… (${err?.code || 'net'})`);
+          }
+          scheduleListenerReattach();
+        }
+      }
+      async function fbHardReconnect(reason = 'resume') {
+        if (!fb.live || !fb.db || !fb.mod || fb.reconnecting) return;
+        const now = Date.now();
+        if (reason !== 'online' && now - fb.lastReconnectTs < 4000) return;
+        fb.reconnecting = true;
+        fb.lastReconnectTs = now;
+        try {
+          const { disableNetwork, enableNetwork } = fb.mod;
+          if (typeof disableNetwork === 'function' && typeof enableNetwork === 'function') {
+            try { await disableNetwork(fb.db); await enableNetwork(fb.db); } catch (_) {}
+          }
+          fb.lastSnapTs = Date.now();
+          subscribeToRoom(fb.roomCode);
+          await forceCatchUpSync();
+          if (state.unlocked && !document.hidden) {
+            fbSetPresence(true);
+            markUnreadIncomingAsSeen();
+          }
+        } catch (_) {
+          scheduleListenerReattach();
+        } finally {
+          fb.reconnecting = false;
+        }
       }
       function scheduleListenerReattach() {
         clearTimeout(fb.reattachTimer);
-        fb.reattachTimer = setTimeout(() => { if (fb.live) { subscribeToRoom(fb.roomCode); forceCatchUpSync(); } }, 2800);
+        fb.reattachTimer = setTimeout(() => { if (fb.live) fbHardReconnect('retry'); }, 2800);
       }
+
 
       function subscribeToRoom(rc) {
         fb.unsubs.forEach((f) => { try { f(); } catch (_) {} }); fb.unsubs = [];
         const { doc, collection, onSnapshot } = fb.mod;
 
-        const uR = onSnapshot(doc(fb.db, 'dori_rooms', rc), async (snap) => {
+                const uR = onSnapshot(doc(fb.db, 'dori_rooms', rc), async (snap) => {
+          fb.lastSnapTs = Date.now();
           if (!snap.exists()) return;
+
           const d = snap.data(); fb.roomData = d; refreshCloudUI();
           if (d.pinnedId !== undefined && d.pinnedId !== state.pinnedId) { state.pinnedId = d.pinnedId; safeSaveStorage(); renderMessages(); }
           if (d.diaryEnc && d.diaryIv) {
@@ -4318,8 +4396,10 @@
           }
         }, () => scheduleListenerReattach());
 
-        const uM = onSnapshot(collection(fb.db, 'dori_rooms', rc, 'messages'), async (snap) => {
+                const uM = onSnapshot(collection(fb.db, 'dori_rooms', rc, 'messages'), async (snap) => {
+          fb.lastSnapTs = Date.now();
           const docs = []; snap.forEach((d) => docs.push({ id: d.id, ...d.data() }));
+
           await processMessageDocs(docs);
         }, () => scheduleListenerReattach());
 
@@ -4338,15 +4418,7 @@
         fb.unsubs = [uR, uM, uS];
       }
 
-      function markUnreadIncomingAsSeen() {
-        if (!fb.live || document.hidden || !state.unlocked) return;
-        state.messages.forEach((m) => {
-          if (m.sender === 'them' && !m.isDora && m.status !== 'seen' && m.type !== 'call_log') {
-            m.status = 'seen';
-            fbUpdateMessageFields(m.id, { status: 'seen' });
-          }
-        });
-      }
+      
 
       async function fbSendMessage(msg) {
         const { doc, setDoc } = fb.mod;
@@ -4406,8 +4478,19 @@
           });
         } catch (_) {}
       }
-      async function fbUpdateMessageFields(id, f) { if (!fb.live) return; try { const { doc, updateDoc } = fb.mod; await updateDoc(doc(fb.db, 'dori_rooms', fb.roomCode, 'messages', id), f); } catch (_) {} }
-      async function fbDeleteExpiredWhisper(id) { if (!fb.live) return; try { const { doc, deleteDoc } = fb.mod; await deleteDoc(doc(fb.db, 'dori_rooms', fb.roomCode, 'messages', id)); } catch (_) {} }
+            async function fbUpdateMessageFields(id, f) {
+        if (!fb.live) return false;
+        try {
+          const { doc, updateDoc } = fb.mod;
+          await updateDoc(doc(fb.db, 'dori_rooms', fb.roomCode, 'messages', id), f);
+          return true;
+        } catch (err) {
+          if (err?.code === 'unavailable' || err?.code === 'deadline-exceeded') scheduleListenerReattach();
+          return false;
+        }
+      }
+
+     async function fbDeleteExpiredWhisper(id) { if (!fb.live) return; try { const { doc, deleteDoc } = fb.mod; await deleteDoc(doc(fb.db, 'dori_rooms', fb.roomCode, 'messages', id)); } catch (_) {} }
       async function fbUpdateRoomFields(f) { if (!fb.live) return; try { const { doc, updateDoc } = fb.mod; await updateDoc(doc(fb.db, 'dori_rooms', fb.roomCode), { ...f, updatedAt: Date.now() }); } catch (_) {} }
       async function fbSyncDiary() { if (!fb.live) return; try { const e = await encryptPayload(state.diary); await fbUpdateRoomFields({ diaryEnc: e.ciphertext, diaryIv: e.iv }); } catch (_) {} }
       function fbSetTyping(on) {
@@ -4535,20 +4618,28 @@
         } catch (_) { showAppToast('Valid JSON paste karo ⚠️'); }
       });
 
-      document.addEventListener('visibilitychange', () => {
+            document.addEventListener('visibilitychange', () => {
         if (document.hidden) { if (fb.live) fbSetPresence(false); }
-        else if (fb.live) { forceCatchUpSync(); if (state.unlocked) { fbSetPresence(true); markUnreadIncomingAsSeen(); } }
+        else if (fb.live) { fbHardReconnect('resume'); }
+      });
+      window.addEventListener('pageshow', () => {
+        if (fb.live && !document.hidden) fbHardReconnect('pageshow');
       });
       window.addEventListener('online', () => {
         if (fb.live) {
           if (state.unlocked) showAppToast('Back online — syncing…');
-          subscribeToRoom(fb.roomCode); forceCatchUpSync();
-          if (state.unlocked) fbSetPresence(true);
+          fbHardReconnect('online');
         }
       });
-      window.addEventListener('focus', () => { if (fb.live) { forceCatchUpSync(); if (state.unlocked) fbSetPresence(true); } });
+      window.addEventListener('focus', () => {
+        if (fb.live && !document.hidden) {
+          if (Date.now() - fb.lastSnapTs > 25000) fbHardReconnect('focus');
+          else { forceCatchUpSync(); if (state.unlocked) fbSetPresence(true); }
+        }
+      });
       window.addEventListener('pagehide', () => { if (fb.live) fbSetPresence(false); });
       window.addEventListener('beforeunload', () => { if (fb.live) fbSetPresence(false); });
+
 
       /* =====================================================================
          13. BOOTSTRAP ON LOAD
