@@ -524,7 +524,7 @@
     /* =========================================================================
        6. IN-CHAT GAMES (Tic-Tac-Toe, Truth/Dare, This or That, Polls/Quiz)
        ========================================================================= */
-        .msg-row { flex-shrink: 0; }
+    .msg-row { flex-shrink: 0; }
     .game-bubble {
       display: flex !important; flex-direction: column; align-items: stretch !important; gap: 8px;
       padding: 12px !important; width: min(80vw, 298px); border-radius: 22px !important;
@@ -533,7 +533,6 @@
       box-shadow: var(--shadow-soft), inset 0 1.5px 0 rgba(255, 255, 255, 0.35) !important;
       overflow: visible !important; flex-shrink: 0; height: auto !important; cursor: default;
     }
-
     .game-bubble:active { transform: none !important; }
     .game-bubble.flip-anim { animation: cardFlipIn 0.44s var(--ease-spring); }
     .game-hdr { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 0.68rem; font-weight: 700; color: var(--text-soft); }
@@ -1623,6 +1622,27 @@
           <button class="d-tab" data-wsec="30">30s</button>
         </div>
       </div>
+      <div class="set-row">
+        <div>
+          <div class="set-lbl">Hide in Recents (Screenshot Guard)</div>
+          <div class="set-sub" id="flag-secure-sub">APK mein Recents screen blank rahegi 🔒</div>
+        </div>
+        <button class="cozy-switch on" id="toggle-flag-secure" type="button" aria-label="Toggle Recents privacy"></button>
+      </div>
+      <div class="set-row">
+        <div>
+          <div class="set-lbl">Stealth Background Alerts</div>
+          <div class="set-sub">Push notification neutral ("Bio Notes") rakho</div>
+        </div>
+        <button class="cozy-switch on" id="toggle-stealth-notif" type="button" aria-label="Toggle stealth notification"></button>
+      </div>
+      <details class="sync-adv-details" style="margin-bottom:8px;">
+        <summary>🚀 APK Background Double Tick (<span id="native-mode-badge">Browser PWA</span>)</summary>
+        <div class="set-sub" style="margin-top:6px;">Cloudflare Worker URL aur secret daalo taaki Recents/closed hone par bhi double tick aaye:</div>
+        <input id="push-worker-url-input" class="cozy-input" type="url" placeholder="https://dori-push.xxx.workers.dev" style="margin-top:7px;font-size:0.78rem;" />
+        <input id="push-secret-input" class="cozy-input" type="password" placeholder="Worker push secret..." style="margin-top:6px;font-size:0.78rem;" />
+        <div class="set-sub" id="fcm-token-status" style="margin-top:6px;">FCM Status: Browser mode</div>
+      </details>
       <div class="set-row" style="flex-direction:column;align-items:stretch;">
         <div class="set-lbl">Free TURN Relay (Optional JSON)</div>
         <div class="set-sub">Jio 5G ↔ Airtel/Wi-Fi smooth calls ke liye</div>
@@ -1792,7 +1812,9 @@
             turnConfigRaw: state.turnConfigRaw, whisperSec: state.whisperSec, missingText: state.missingText, pinnedId: state.pinnedId,
             diary: state.diary, lastMissingTs: state.lastMissingTs, lastLoveTs: state.lastLoveTs, lastMagicTs: state.lastMagicTs,
             recentReactions: state.recentReactions.slice(0, 21), hiddenMsgIds: Array.from(state.hiddenMsgIds).slice(-800),
-            tttMySide: state.tttMySide
+            tttMySide: state.tttMySide,
+            flagSecure: state.flagSecure, stealthNotif: state.stealthNotif,
+            pushWorkerUrl: state.pushWorkerUrl, pushSecret: state.pushSecret
           }));
           if (state.tttMySide) localStorage.setItem(TTT_SIDE_KEY, state.tttMySide);
         } catch (_) {}
@@ -2012,6 +2034,11 @@
         chimeOn: saved.chimeOn !== undefined ? saved.chimeOn : true,
         autoLockOn: !!saved.autoLockOn,
         callAlertMode: saved.callAlertMode === 'ring' ? 'ring' : 'silent',
+        flagSecure: saved.flagSecure !== undefined ? !!saved.flagSecure : true,
+        stealthNotif: saved.stealthNotif !== undefined ? !!saved.stealthNotif : true,
+        pushWorkerUrl: saved.pushWorkerUrl || '',
+        pushSecret: saved.pushSecret || '',
+        fcmToken: '',
         turnConfigRaw: saved.turnConfigRaw || '',
         whisperMode: false,
         whisperSec: saved.whisperSec || 15,
@@ -2161,7 +2188,7 @@
       document.getElementById('cycle-random-theme-btn').addEventListener('click', (e) => { const o = THEMES.filter((t) => t.id !== state.theme); applyTheme(o[Math.floor(Math.random() * o.length)].id, e.currentTarget, true); });
       document.getElementById('logo-slot-themes').innerHTML = doriLogoSVG(24);
 
-/* =====================================================================
+      /* =====================================================================
          5. INTRO -> BIOLOGY NOTES DECOY -> CHAT
          ===================================================================== */
       const introScreen = document.getElementById('intro-screen');
@@ -2223,7 +2250,6 @@
         doriWord.classList.remove('tap-pulse'); void doriWord.offsetWidth; doriWord.classList.add('tap-pulse');
         setTimeout(dismissIntroToNotes, 160);
       });
-
       function markUnreadIncomingAsSeen() {
         if (!fb.live || document.hidden || !state.unlocked) return;
         state.messages.forEach((m) => {
@@ -2350,7 +2376,6 @@
         requestAnimationFrame(loop);
       }
 
-
       /* =====================================================================
          6. PROFILE, HELPERS & ALL 3 IN-CHAT GAMES (TTT, TOD, TOT) + POLLS
          ===================================================================== */
@@ -2449,7 +2474,7 @@
         const myMark = state.tttMySide || sidesMap[myId] || null;
         const otherEntries = Object.entries(sidesMap).filter(([u]) => u !== myId);
         const partnerMark = otherEntries.length ? otherEntries[0][1] : (myMark ? (myMark === 'X' ? 'O' : 'X') : null);
-                const sideConflict = !!(myMark && otherEntries.length && otherEntries[0][1] === myMark);
+        const sideConflict = !!(myMark && otherEntries.length && otherEntries[0][1] === myMark);
         const gameInProgress = cells.some(Boolean) && !res;
         if (gameInProgress && myMark && !sideConflict) tttEditingSideIds.delete(msg.id);
         const showSidePick = (tttEditingSideIds.has(msg.id) && !gameInProgress) || !myMark || sideConflict;
@@ -2474,14 +2499,13 @@
           b.textContent = sym === 'X' ? '✕ Cross' : '◯ Gola';
           b.disabled = !showSidePick;
           bStop(b);
-                    b.addEventListener('click', (e) => {
+          b.addEventListener('click', (e) => {
             e.stopPropagation();
             if (gameInProgress && myMark && !sideConflict) {
               showAppToast('Game khatam hone ke baad hi side change hogi 🔒');
               return;
             }
             if (fb.live && otherEntries.length && otherEntries[0][1] === sym) {
-
               showAppToast(`Partner ne ${sym === 'X' ? '✕' : '◯'} pehle hi lock kar liya hai!`);
               return;
             }
@@ -3379,7 +3403,16 @@
         if (state.whisperMode && isDoraCmd) showAppToast('@dora order safe rakha hai (Whisper skipped) ✦');
         clearContext(); if (fb.live) fbSetTyping(false); state.messages.push(msg); renderMessages(); scrollToBottom(true);
         if (fly) { msg.awaitingPlane = false; launchPlaneForMsg(id); } if (payload.text) checkGreetingRitual(payload.text);
-        if (fb.live) { fbSendMessage(msg).then(() => { if (isDoraCmd) showAppToast(isDoraOnlineNow() ? 'Order sent to Dora ✨' : 'Sent — Dora app me Bridge ON karo 🔌'); }).catch(() => { showAppToast('Send failed — reconnecting… ⚠️'); fbHardReconnect('send_fail'); }); return msg; }
+        if (fb.live) {
+          fbSendMessage(msg).then(() => {
+            if (!isNoWhisperType) triggerPartnerPush('dori_msg', msg.id);
+            if (isDoraCmd) showAppToast(isDoraOnlineNow() ? 'Order sent to Dora ✨' : 'Sent — Dora app me Bridge ON karo 🔌');
+          }).catch(() => {
+            showAppToast('Send failed — reconnecting… ⚠️');
+            fbHardReconnect('send_fail');
+          });
+          return msg;
+        }
         if (isDoraCmd) { setTimeout(() => { state.messages.push({ id: 'dora-' + Date.now(), sender: 'them', isDora: true, text: 'Pehle Notes Sync connect karo aur Dora app mein Dori Bridge ON karo ✦', ts: Date.now(), status: 'seen', reactions: {}, freshIn: true }); renderMessages(); scrollToBottom(false); }, 700); return msg; }
         if (noW || payload.skipPlane) return msg;
         setTimeout(() => { msg.status = 'delivered'; updateTickDOM(id, 'delivered'); }, 850);
@@ -3624,7 +3657,10 @@
         const w = document.getElementById('call-hb-wave'); if (w) { w.classList.remove('pulse'); void w.offsetWidth; w.classList.add('pulse'); }
         const btn = document.getElementById('call-hb-btn'); if (btn) { btn.classList.remove('hb-beat'); void btn.offsetWidth; btn.classList.add('hb-beat'); }
         spawnCallHeart('💓', 'call-hearts-layer');
-        if (state.callAlertMode === 'ring' && navigator.vibrate) navigator.vibrate([90, 120, 90]);
+        if (state.callAlertMode === 'ring') {
+          if (hasDoriNative()) doriNativeCall('vibratePattern', { pattern: [0, 90, 120, 90] });
+          else if (navigator.vibrate) navigator.vibrate([90, 120, 90]);
+        }
       }
 
       function setAmbience(mode, sync = true) {
@@ -3711,6 +3747,7 @@
         callOverlay.classList.remove('sleep-mode'); callOverlay.classList.add('open');
         updateSleepClock(); clearInterval(sleepClockInt); sleepClockInt = setInterval(updateSleepClock, 15000);
         requestWakeLock();
+        if (hasDoriNative()) doriNativeCall('startCallService', { title: 'Bio Notes' });
       }
       function beginCallTimer() {
         if (!callConnectedAt) callConnectedAt = Date.now(); clearInterval(callInt);
@@ -3730,7 +3767,7 @@
         try { rawAudioStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); processedAudioStream = buildProcessedAudioStream(rawAudioStream, activeVfx); startVoiceGlow(rawAudioStream); }
         catch (_) { showAppToast('Mic permission allow karo'); }
         if (!fb.live) { beginCallTimer(); return; }
-        try { const pc = createAudioPeerConn(), of = await pc.createOffer(); await pc.setLocalDescription(of); await fbSendSignal('offer', { type: of.type, sdp: of.sdp, callType: 'audio' }); }
+        try { const pc = createAudioPeerConn(), of = await pc.createOffer(); await pc.setLocalDescription(of); await fbSendSignal('offer', { type: of.type, sdp: of.sdp, callType: 'audio' }); triggerPartnerPush('dori_call', 'call-' + Date.now()); }
         catch (_) { showAppToast('Call connect fail ⚠️'); }
       }
       function endCall(np = false) {
@@ -3738,6 +3775,7 @@
         if (np && fb.live && wa) fbSendSignal('hangup', {});
         callActiveFlag = false; clearInterval(callInt); callInt = null; clearInterval(sleepClockInt); sleepClockInt = null; clearTimeout(sleepTimeout); sleepTimeout = null;
         stopVoiceGlow(); setAmbience('off', false); teardownVfx(); releaseWakeLock();
+        if (hasDoriNative()) doriNativeCall('stopCallService', {});
         if (audioPeerConn) { try { audioPeerConn.close(); } catch (_) {} audioPeerConn = null; }
         if (rawAudioStream) { rawAudioStream.getTracks().forEach((t) => t.stop()); rawAudioStream = null; }
         processedAudioStream = null;
@@ -3787,8 +3825,26 @@
       async function startLiveShare(kind) {
         closeAllMenus();
         if (kind === 'screen') {
-          if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia || isAndroidBrowser()) { showAppToast('Android Chrome PWA mein Screen Share block hai — Live Camera use karo'); return; }
-          try { liveShareStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }); } catch (_) { showAppToast('Screen share cancelled'); return; }
+          if (hasDoriNative()) {
+            const scrCv = document.createElement('canvas'); scrCv.width = 540; scrCv.height = 960;
+            const scrCtx = scrCv.getContext('2d');
+            scrCtx.fillStyle = '#140f18'; scrCtx.fillRect(0, 0, scrCv.width, scrCv.height);
+            window.__onDoriScreenFrame = (dataUrl) => {
+              const im = new Image();
+              im.onload = () => {
+                if (scrCv.width !== im.width || scrCv.height !== im.height) { scrCv.width = im.width; scrCv.height = im.height; }
+                scrCtx.drawImage(im, 0, 0);
+              };
+              im.src = dataUrl;
+            };
+            const res = await doriNativeCall('startScreenShareService', {});
+            if (!res || !res.ok) { window.__onDoriScreenFrame = null; showAppToast('Screen share cancelled'); return; }
+            liveShareStream = scrCv.captureStream ? scrCv.captureStream(10) : null;
+            if (!liveShareStream) { window.__onDoriScreenFrame = null; doriNativeCall('stopScreenShareService', {}); showAppToast('Device canvas stream support nahi mila'); return; }
+          } else {
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia || isAndroidBrowser()) { showAppToast('Android Chrome PWA mein Screen Share block hai — Bio Notes APK install karo ya Live Camera use karo'); return; }
+            try { liveShareStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }); } catch (_) { showAppToast('Screen share cancelled'); return; }
+          }
         } else {
           try { liveShareStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: liveFacing, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }); } catch (_) { showAppToast('Camera permission allow karo'); return; }
         }
@@ -3799,6 +3855,7 @@
       }
       function stopLiveShare(se = true) {
         const dur = liveStartedAt ? Math.floor((Date.now() - liveStartedAt) / 1000) : 0;
+        if (hasDoriNative() && window.__onDoriScreenFrame) { doriNativeCall('stopScreenShareService', {}); window.__onDoriScreenFrame = null; }
         if (liveShareStream) { liveShareStream.getTracks().forEach((t) => t.stop()); liveShareStream = null; }
         if (livePeerConn) { try { livePeerConn.close(); } catch (_) {} livePeerConn = null; }
         if (liveShareMsgId) { const m = state.messages.find((x) => x.id === liveShareMsgId); if (m) { m.liveActive = false; m.durationSec = dur; } if (fb.live) fbUpdateMessageFields(liveShareMsgId, { liveActive: false, durationSec: dur }); liveShareMsgId = null; }
@@ -3848,7 +3905,16 @@
       });
       document.getElementById('pol-send-chat').addEventListener('click', () => { if (!lastPolaroidDataUrl) return; document.getElementById('polaroid-modal').classList.remove('open'); addOutgoingMessage({ type: 'image', mediaUrl: lastPolaroidDataUrl, caption: '📸 Live Snap' }); showAppToast('Snap sent in chat ✦'); });
       document.getElementById('pol-save-diary').addEventListener('click', () => { state.diary.unshift({ id: 'd-' + Date.now(), cat: 'Memories', text: '📸 Cute Live Camera Snap', kept: true, date: 'Today' }); safeSaveStorage(); if (fb.live) fbSyncDiary(); document.getElementById('polaroid-modal').classList.remove('open'); showAppToast('Saved to Diary 💗'); });
-      document.getElementById('pol-download').addEventListener('click', () => { if (!lastPolaroidDataUrl) return; const a = document.createElement('a'); a.href = lastPolaroidDataUrl; a.download = `dori-live-snap-${Date.now()}.jpg`; a.click(); });
+      document.getElementById('pol-download').addEventListener('click', async () => {
+        if (!lastPolaroidDataUrl) return;
+        const fname = `note-snap-${Date.now()}.jpg`;
+        if (hasDoriNative()) {
+          const r = await doriNativeCall('saveImageToGallery', { dataUrl: lastPolaroidDataUrl, fileName: fname });
+          showAppToast(r && r.ok ? 'Gallery mein save ho gaya 📸' : 'Save failed ⚠️');
+          return;
+        }
+        const a = document.createElement('a'); a.href = lastPolaroidDataUrl; a.download = fname; a.click();
+      });
 
       /* =====================================================================
          11. MENUS, POPUPS, DIARY, PROFILE, SETTINGS & AUTO-LOCK
@@ -3900,42 +3966,131 @@
       document.getElementById('open-cloud-from-set').addEventListener('click', () => { document.getElementById('settings-modal').classList.remove('open'); refreshCloudUI(); openModal('cloud-modal'); });
       document.getElementById('preview-missing-from-set').addEventListener('click', () => { document.getElementById('settings-modal').classList.remove('open'); openMissingPopup(); });
       document.getElementById('dm-settings').addEventListener('click', () => { document.getElementById('turn-cfg-input').value = state.turnConfigRaw || ''; document.getElementById('missing-custom-input').value = state.missingText; refreshCozyToggles(); openModal('settings-modal'); });
-      document.getElementById('turn-cfg-input').addEventListener('input', (e) => { state.turnConfigRaw = e.target
-.value; safeSaveStorage(); });
+      document.getElementById('turn-cfg-input').addEventListener('input', (e) => { state.turnConfigRaw = e.target.value; safeSaveStorage(); });
       document.getElementById('missing-custom-input').addEventListener('input', (e) => {
         state.missingText = e.target.value || 'Someone is missing you 💞🥰';
         safeSaveStorage();
       });
 
+      const fsSw = document.getElementById('toggle-flag-secure');
+      const snSw = document.getElementById('toggle-stealth-notif');
+      const pushUrlInp = document.getElementById('push-worker-url-input');
+      const pushSecInp = document.getElementById('push-secret-input');
+
+      function hasDoriNative() {
+        return !!(window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.DoriNative);
+      }
+      async function doriNativeCall(method, args = {}) {
+        try {
+          if (!hasDoriNative()) return null;
+          const fn = window.Capacitor.Plugins.DoriNative[method];
+          if (typeof fn !== 'function') return null;
+          return await fn(args);
+        } catch (_) { return null; }
+      }
+      function refreshNativeUI() {
+        const native = hasDoriNative();
+        if (fsSw) fsSw.classList.toggle('on', !!state.flagSecure);
+        if (snSw) snSw.classList.toggle('on', !!state.stealthNotif);
+        const nb = document.getElementById('native-mode-badge');
+        if (nb) nb.textContent = native ? 'APK Native ✓' : 'Browser PWA';
+        const fSub = document.getElementById('flag-secure-sub');
+        if (fSub) fSub.textContent = native ? (state.flagSecure ? 'Recents blank & screenshots blocked 🔒' : 'Screenshots allowed (Recents visible)') : 'Only active inside Bio Notes APK';
+        const fsEl = document.getElementById('fcm-token-status');
+        if (fsEl) fsEl.textContent = native ? (state.fcmToken ? 'FCM Token: Synced ✓' : 'FCM Status: Add google-services.json during APK build') : 'FCM Status: Browser PWA mode (APK required)';
+      }
+      if (fsSw) fsSw.addEventListener('click', async () => {
+        state.flagSecure = !state.flagSecure;
+        safeSaveStorage(); refreshNativeUI();
+        if (hasDoriNative()) await doriNativeCall('setFlagSecure', { enabled: state.flagSecure });
+        showAppToast(state.flagSecure ? 'Recents Hide ON 🔒' : 'Screenshots Allowed');
+      });
+      if (snSw) snSw.addEventListener('click', () => {
+        state.stealthNotif = !state.stealthNotif;
+        safeSaveStorage(); refreshNativeUI(); syncNativeAuthSession();
+        showAppToast(state.stealthNotif ? 'Stealth Alerts ON ("Bio Notes")' : 'Standard Alerts ON');
+      });
+      if (pushUrlInp) pushUrlInp.addEventListener('input', (e) => { state.pushWorkerUrl = e.target.value.trim().replace(/\/+$/, ''); safeSaveStorage(); });
+      if (pushSecInp) pushSecInp.addEventListener('input', (e) => { state.pushSecret = e.target.value.trim(); safeSaveStorage(); });
+
+      document.getElementById('dm-settings').addEventListener('click', () => {
+        if (pushUrlInp) pushUrlInp.value = state.pushWorkerUrl || '';
+        if (pushSecInp) pushSecInp.value = state.pushSecret || '';
+        refreshNativeUI();
+      });
+
+      window.__onDoriFcmToken = (tok) => {
+        if (!tok) return;
+        state.fcmToken = String(tok);
+        refreshNativeUI();
+        if (fb.live && fb.uid) fbUpdateRoomFields({ [`fcmTokens.${fb.uid}`]: state.fcmToken });
+      };
+
+      async function syncNativeAuthSession() {
+        if (!hasDoriNative() || !fb.live || !fb.auth || !fb.auth.currentUser) return;
+        const now = Date.now();
+        if (now - fb.authSyncTs < 15000 && state.fcmToken) return;
+        fb.authSyncTs = now;
+        try {
+          const cfg = getEffectiveFirebaseConfig() || DORI_FIREBASE_CONFIG;
+          const idToken = await fb.auth.currentUser.getIdToken(false);
+          const refreshToken = fb.auth.currentUser.refreshToken || '';
+          await doriNativeCall('syncAuthSession', {
+            idToken, refreshToken, uid: fb.uid,
+            apiKey: cfg.apiKey, projectId: cfg.projectId, roomId: fb.roomCode,
+            stealthNotif: !!state.stealthNotif
+          });
+          const fcmRes = await doriNativeCall('getFcmToken', {});
+          if (fcmRes && fcmRes.token) {
+            state.fcmToken = fcmRes.token;
+            fbUpdateRoomFields({ [`fcmTokens.${fb.uid}`]: fcmRes.token });
+            refreshNativeUI();
+          }
+        } catch (_) {}
+      }
+
+      async function triggerPartnerPush(kind, msgId) {
+        try {
+          if (!fb.live || !state.pushWorkerUrl || !state.pushSecret) return;
+          const tokensMap = (fb.roomData && fb.roomData.fcmTokens) ? fb.roomData.fcmTokens : {};
+          const partnerTokens = Object.entries(tokensMap)
+            .filter(([uid, tok]) => uid !== fb.uid && typeof tok === 'string' && tok.length > 20)
+            .map(([, tok]) => tok);
+          if (!partnerTokens.length) return;
+          for (const token of partnerTokens) {
+            fetch(`${state.pushWorkerUrl}/push`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-Dori-Secret': state.pushSecret },
+              body: JSON.stringify({
+                token, type: kind, roomId: fb.roomCode, msgId: String(msgId || ''),
+                senderUid: fb.uid, stealthNotif: state.stealthNotif ? '1' : '0'
+              })
+            }).catch(() => {});
+          }
+        } catch (_) {}
+      }
+
+      window.__doriHandleBack = function () {
+        const openModals = Array.from(document.querySelectorAll('.modal-backdrop.open'));
+        if (openModals.length) { openModals[openModals.length - 1].classList.remove('open'); return true; }
+        const lb = document.getElementById('lightbox-overlay');
+        if (lb && lb.classList.contains('open')) { document.getElementById('lb-video').pause(); lb.classList.remove('open'); return true; }
+        if (document.getElementById('missing-overlay').classList.contains('open')) { document.getElementById('missing-overlay').classList.remove('open'); return true; }
+        if (document.getElementById('love-overlay').classList.contains('open')) { document.getElementById('love-overlay').classList.remove('open'); return true; }
+        if (doodleScreen.classList.contains('open')) { closeDoodleScreen(); return true; }
+        if (document.getElementById('live-viewer-overlay').classList.contains('open')) { document.getElementById('live-viewer-overlay').classList.remove('open'); return true; }
+        if (dotsMenu.classList.contains('open') || attachPop.classList.contains('open') || reactionPicker.classList.contains('open') || msgActionsBar.classList.contains('open')) {
+          closeAllMenus(); return true;
+        }
+        return false;
+      };
+
       ambSw.addEventListener('click', () => { state.ambientFx = !state.ambientFx; refreshCozyToggles(); safeSaveStorage(); });
-      dpDust.addEventListener('click', (e) => {
-        e.stopPropagation();
-        state.ambientFx = !state.ambientFx;
-        refreshCozyToggles(); safeSaveStorage();
-        showAppToast(state.ambientFx ? 'Background magic ON ✨' : 'Background magic OFF');
-      });
-      chSw.addEventListener('click', () => {
-        state.chimeOn = !state.chimeOn;
-        refreshCozyToggles(); safeSaveStorage();
-        if (state.chimeOn) playSoftChime(680, 0.2);
-      });
-      dpChime.addEventListener('click', (e) => {
-        e.stopPropagation();
-        state.chimeOn = !state.chimeOn;
-        refreshCozyToggles(); safeSaveStorage();
-        if (state.chimeOn) playSoftChime(680, 0.2);
-        showAppToast(state.chimeOn ? 'Sound ON 🔔' : 'Sound OFF');
-      });
-      whSw.addEventListener('click', () => {
-        state.whisperMode = !state.whisperMode;
-        refreshCozyToggles();
-        showAppToast(state.whisperMode ? `Whisper ON (${state.whisperSec}s)` : 'Whisper OFF');
-      });
-      document.getElementById('dm-whisper').addEventListener('click', () => {
-        state.whisperMode = !state.whisperMode;
-        refreshCozyToggles();
-        showAppToast(state.whisperMode ? `Whisper ON (${state.whisperSec}s) 🔥` : 'Whisper OFF');
-      });
+      dpDust.addEventListener('click', (e) => { e.stopPropagation(); state.ambientFx = !state.ambientFx; refreshCozyToggles(); safeSaveStorage(); showAppToast(state.ambientFx ? 'Background magic ON ✨' : 'Background magic OFF'); });
+      chSw.addEventListener('click', () => { state.chimeOn = !state.chimeOn; refreshCozyToggles(); safeSaveStorage(); if (state.chimeOn) playSoftChime(680, 0.2); });
+      dpChime.addEventListener('click', (e) => { e.stopPropagation(); state.chimeOn = !state.chimeOn; refreshCozyToggles(); safeSaveStorage(); if (state.chimeOn) playSoftChime(680, 0.2); showAppToast(state.chimeOn ? 'Sound ON 🔔' : 'Sound OFF'); });
+      whSw.addEventListener('click', () => { state.whisperMode = !state.whisperMode; refreshCozyToggles(); showAppToast(state.whisperMode ? `Whisper ON (${state.whisperSec}s)` : 'Whisper OFF'); });
+      document.getElementById('dm-whisper').addEventListener('click', () => { state.whisperMode = !state.whisperMode; refreshCozyToggles(); showAppToast(state.whisperMode ? `Whisper ON (${state.whisperSec}s) 🔥` : 'Whisper OFF'); });
       document.querySelectorAll('[data-wsec]').forEach((b) => {
         b.classList.toggle('active', Number(b.dataset.wsec) === state.whisperSec);
         b.addEventListener('click', () => {
@@ -3945,14 +4100,10 @@
         });
       });
 
-      document.getElementById('clear-chat-trigger').addEventListener('click', () => {
-        document.getElementById('settings-modal').classList.remove('open');
-        openModal('confirm-modal');
-      });
+      document.getElementById('clear-chat-trigger').addEventListener('click', () => { document.getElementById('settings-modal').classList.remove('open'); openModal('confirm-modal'); });
       document.getElementById('confirm-clear-yes').addEventListener('click', () => {
         state.messages.forEach((m) => state.hiddenMsgIds.add(m.id));
-        state.pinnedId = null;
-        safeSaveStorage(); renderMessages();
+        state.pinnedId = null; safeSaveStorage(); renderMessages();
         document.getElementById('confirm-modal').classList.remove('open');
         showAppToast('Cleared on this phone only ✓');
       });
@@ -3987,13 +4138,10 @@
       function updateAutoLockUI() { autoLockBadge.textContent = state.autoLockOn ? 'ON' : 'OFF'; autoLockBadge.classList.toggle('on', state.autoLockOn); }
       function resetAutoLockTimer() {
         clearTimeout(autoLockTimer);
-        if (state.unlocked && state.autoLockOn) {
-          autoLockTimer = setTimeout(() => { if (state.unlocked && state.autoLockOn) lockToNotes(); }, 60000);
-        }
+        if (state.unlocked && state.autoLockOn) autoLockTimer = setTimeout(() => { if (state.unlocked && state.autoLockOn) lockToNotes(); }, 60000);
       }
       document.getElementById('dm-autolock').addEventListener('click', () => {
-        state.autoLockOn = !state.autoLockOn;
-        updateAutoLockUI(); safeSaveStorage(); resetAutoLockTimer();
+        state.autoLockOn = !state.autoLockOn; updateAutoLockUI(); safeSaveStorage(); resetAutoLockTimer();
         showAppToast(state.autoLockOn ? 'Auto-Lock ON (1 min)' : 'Auto-Lock OFF');
       });
       ['pointerdown', 'keydown', 'scroll'].forEach((ev) => document.addEventListener(ev, resetAutoLockTimer, { passive: true }));
@@ -4006,15 +4154,14 @@
       });
 
       /* =====================================================================
-         12. FIREBASE LIVE SYNC (Real Presence, Games, Doodle, Mini-Chat, @dora)
+         12. FIREBASE LIVE SYNC (Auto-Reconnect + Cost Guard + Native FCM + @dora)
          ===================================================================== */
-            const fb = {
+      const fb = {
         ready: false, live: false, app: null, auth: null, db: null, mod: null, uid: null,
         roomCode: SHARED_ROOM_ID, cryptoKey: null, roomData: null, unsubs: [],
         processedSignals: new Set(), typingTimer: null, lastTypingSent: 0, reattachTimer: null, presenceTimer: null,
-        lastSnapTs: 0, reconnecting: false, lastReconnectTs: 0, lastErrToastTs: 0
+        lastSnapTs: 0, reconnecting: false, lastReconnectTs: 0, lastErrToastTs: 0, authSyncTs: 0
       };
-
 
       function isDoraOnlineNow() {
         const hb = Number(fb.roomData && fb.roomData.doraHeartbeatTs ? fb.roomData.doraHeartbeatTs : 0);
@@ -4032,12 +4179,7 @@
       }
       function refreshPresenceUI() {
         const dot = document.getElementById('hdr-live-dot');
-        if (!fb.live) {
-          dot.className = 'hdr-live-dot';
-          hdrSub.className = 'hdr-sub';
-          hdrSub.textContent = '';
-          return;
-        }
+        if (!fb.live) { dot.className = 'hdr-live-dot'; hdrSub.className = 'hdr-sub'; hdrSub.textContent = ''; return; }
         const pOn = isPartnerOnlineNow();
         dot.className = pOn ? 'hdr-live-dot show online' : 'hdr-live-dot show';
         hdrSub.className = pOn ? 'hdr-sub show online' : 'hdr-sub show';
@@ -4049,10 +4191,7 @@
       }
       function getEffectiveFirebaseConfig() {
         if (DORI_FIREBASE_CONFIG && DORI_FIREBASE_CONFIG.apiKey && DORI_FIREBASE_CONFIG.projectId) return DORI_FIREBASE_CONFIG;
-        try {
-          const r = localStorage.getItem(OVERRIDE_CFG_KEY);
-          if (r) { const p = JSON.parse(r); if (p && p.apiKey && p.projectId) return p; }
-        } catch (_) {}
+        try { const r = localStorage.getItem(OVERRIDE_CFG_KEY); if (r) { const p = JSON.parse(r); if (p && p.apiKey && p.projectId) return p; } } catch (_) {}
         return null;
       }
       async function ensureFirebaseModules() {
@@ -4116,14 +4255,6 @@
           return JSON.parse(new TextDecoder().decode(p));
         } catch (_) { return { type: 'text', text: '🔒 Encrypted message' }; }
       }
-      function fbCleanup() {
-        clearTimeout(fb.reattachTimer);
-        clearInterval(fb.presenceTimer); fb.presenceTimer = null;
-        fb.unsubs.forEach((f) => { try { f(); } catch (_) {} });
-        fb.unsubs = []; fb.live = false; fb.roomData = null;
-        fb.lastSnapTs = 0; fb.reconnecting = false;
-        refreshCloudUI();
-      }
 
       function refreshCloudUI() {
         document.getElementById('cloud-cfg-state').textContent = getEffectiveFirebaseConfig() ? 'Configured ✓' : 'Not Set';
@@ -4148,8 +4279,9 @@
         refreshDoraHeartbeatUI();
         refreshPresenceUI();
         updateDoodleBadge();
+        refreshNativeUI();
       }
-            function fbCleanup() {
+      function fbCleanup() {
         clearTimeout(fb.reattachTimer);
         clearInterval(fb.presenceTimer); fb.presenceTimer = null;
         fb.unsubs.forEach((f) => { try { f(); } catch (_) {} });
@@ -4157,7 +4289,6 @@
         fb.lastSnapTs = 0; fb.reconnecting = false;
         refreshCloudUI();
       }
-
 
       async function fbEnterRoom(rawWord, silent = false) {
         const cl = (rawWord || '').trim().toLowerCase();
@@ -4191,21 +4322,22 @@
             }
             if (!mem.includes(fb.uid)) await updateDoc(ref, { members: [...mem, fb.uid], updatedAt: Date.now() });
           }
-                    fb.live = true;
+          fb.live = true;
           fb.lastSnapTs = Date.now();
           saveCloudSession({ word: SHARED_MAGIC_WORD, roomId: SHARED_ROOM_ID });
           subscribeToRoom(SHARED_ROOM_ID);
           if (state.unlocked) fbSetPresence(true);
+          syncNativeAuthSession();
           clearInterval(fb.presenceTimer);
           fb.presenceTimer = setInterval(() => {
             if (!fb.live || document.hidden || !state.unlocked) return;
             fbSetPresence(true);
+            syncNativeAuthSession();
             if (navigator.onLine && fb.lastSnapTs > 0 && (Date.now() - fb.lastSnapTs > 50000)) {
               fbHardReconnect('stale_stream');
             }
           }, 20000);
           refreshCloudUI();
-
           if (!silent) { showAppToast('Sync connected ✓'); document.getElementById('cloud-modal').classList.remove('open'); }
           return true;
         } catch (err) {
@@ -4294,13 +4426,30 @@
         }
       }
 
-            async function forceCatchUpSync() {
+      function buildRecentMessagesQuery() {
+        const { collection, query, orderBy, limit } = fb.mod;
+        const colRef = collection(fb.db, 'dori_rooms', fb.roomCode, 'messages');
+        if (typeof query === 'function' && typeof orderBy === 'function' && typeof limit === 'function') {
+          return query(colRef, orderBy('ts', 'desc'), limit(200));
+        }
+        return colRef;
+      }
+      function buildRecentSignalsQuery(rc) {
+        const { collection, query, orderBy, limit } = fb.mod;
+        const colRef = collection(fb.db, 'dori_rooms', rc, 'signals');
+        if (typeof query === 'function' && typeof orderBy === 'function' && typeof limit === 'function') {
+          return query(colRef, orderBy('ts', 'desc'), limit(40));
+        }
+        return colRef;
+      }
+
+      async function forceCatchUpSync() {
         if (!fb.live || !fb.db || !fb.mod) return;
         try {
-          const { doc, getDoc, collection, getDocs } = fb.mod;
+          const { doc, getDoc, getDocs } = fb.mod;
           const [rs, ms] = await Promise.all([
             getDoc(doc(fb.db, 'dori_rooms', fb.roomCode)),
-            getDocs(collection(fb.db, 'dori_rooms', fb.roomCode, 'messages'))
+            getDocs(buildRecentMessagesQuery())
           ]);
           if (rs.exists()) { fb.roomData = rs.data(); fb.lastSnapTs = Date.now(); refreshCloudUI(); }
           const docs = []; ms.forEach((d) => docs.push({ id: d.id, ...d.data() }));
@@ -4314,6 +4463,7 @@
           scheduleListenerReattach();
         }
       }
+
       async function fbHardReconnect(reason = 'resume') {
         if (!fb.live || !fb.db || !fb.mod || fb.reconnecting) return;
         const now = Date.now();
@@ -4331,6 +4481,7 @@
           if (state.unlocked && !document.hidden) {
             fbSetPresence(true);
             markUnreadIncomingAsSeen();
+            syncNativeAuthSession();
           }
         } catch (_) {
           scheduleListenerReattach();
@@ -4338,20 +4489,19 @@
           fb.reconnecting = false;
         }
       }
+
       function scheduleListenerReattach() {
         clearTimeout(fb.reattachTimer);
         fb.reattachTimer = setTimeout(() => { if (fb.live) fbHardReconnect('retry'); }, 2800);
       }
 
-
       function subscribeToRoom(rc) {
         fb.unsubs.forEach((f) => { try { f(); } catch (_) {} }); fb.unsubs = [];
-        const { doc, collection, onSnapshot } = fb.mod;
+        const { doc, onSnapshot } = fb.mod;
 
-                const uR = onSnapshot(doc(fb.db, 'dori_rooms', rc), async (snap) => {
+        const uR = onSnapshot(doc(fb.db, 'dori_rooms', rc), async (snap) => {
           fb.lastSnapTs = Date.now();
           if (!snap.exists()) return;
-
           const d = snap.data(); fb.roomData = d; refreshCloudUI();
           if (d.pinnedId !== undefined && d.pinnedId !== state.pinnedId) { state.pinnedId = d.pinnedId; safeSaveStorage(); renderMessages(); }
           if (d.diaryEnc && d.diaryIv) {
@@ -4396,14 +4546,13 @@
           }
         }, () => scheduleListenerReattach());
 
-                const uM = onSnapshot(collection(fb.db, 'dori_rooms', rc, 'messages'), async (snap) => {
+        const uM = onSnapshot(buildRecentMessagesQuery(), async (snap) => {
           fb.lastSnapTs = Date.now();
           const docs = []; snap.forEach((d) => docs.push({ id: d.id, ...d.data() }));
-
           await processMessageDocs(docs);
         }, () => scheduleListenerReattach());
 
-        const uS = onSnapshot(collection(fb.db, 'dori_rooms', rc, 'signals'), (snap) => {
+        const uS = onSnapshot(buildRecentSignalsQuery(rc), (snap) => {
           const ls = [];
           snap.forEach((d) => { const v = d.data(); if (v.senderId !== fb.uid) ls.push({ id: d.id, ...v }); });
           ls.sort((a, b) => (a.ts || 0) - (b.ts || 0));
@@ -4417,8 +4566,6 @@
 
         fb.unsubs = [uR, uM, uS];
       }
-
-      
 
       async function fbSendMessage(msg) {
         const { doc, setDoc } = fb.mod;
@@ -4478,7 +4625,7 @@
           });
         } catch (_) {}
       }
-            async function fbUpdateMessageFields(id, f) {
+      async function fbUpdateMessageFields(id, f) {
         if (!fb.live) return false;
         try {
           const { doc, updateDoc } = fb.mod;
@@ -4489,8 +4636,7 @@
           return false;
         }
       }
-
-     async function fbDeleteExpiredWhisper(id) { if (!fb.live) return; try { const { doc, deleteDoc } = fb.mod; await deleteDoc(doc(fb.db, 'dori_rooms', fb.roomCode, 'messages', id)); } catch (_) {} }
+      async function fbDeleteExpiredWhisper(id) { if (!fb.live) return; try { const { doc, deleteDoc } = fb.mod; await deleteDoc(doc(fb.db, 'dori_rooms', fb.roomCode, 'messages', id)); } catch (_) {} }
       async function fbUpdateRoomFields(f) { if (!fb.live) return; try { const { doc, updateDoc } = fb.mod; await updateDoc(doc(fb.db, 'dori_rooms', fb.roomCode), { ...f, updatedAt: Date.now() }); } catch (_) {} }
       async function fbSyncDiary() { if (!fb.live) return; try { const e = await encryptPayload(state.diary); await fbUpdateRoomFields({ diaryEnc: e.ciphertext, diaryIv: e.iv }); } catch (_) {} }
       function fbSetTyping(on) {
@@ -4559,19 +4705,12 @@
         } else if (tp === 'doodle_stroke') {
           handleRemoteDoodle(pl);
         } else if (tp === 'doodle_stamp') {
-          if (state.unlocked && doodleScreen.classList.contains('open') && pl.em) {
-            drawStampAt(pl.em, Number(pl.nx || 0.5), Number(pl.ny || 0.5));
-          }
+          if (state.unlocked && doodleScreen.classList.contains('open') && pl.em) drawStampAt(pl.em, Number(pl.nx || 0.5), Number(pl.ny || 0.5));
         } else if (tp === 'doodle_bg') {
-          if (state.unlocked && doodleScreen.classList.contains('open') && pl.idx !== undefined) {
-            dBgIdx = Number(pl.idx) % 3;
-            applyDoodleBgVisual();
-          }
+          if (state.unlocked && doodleScreen.classList.contains('open') && pl.idx !== undefined) { dBgIdx = Number(pl.idx) % 3; applyDoodleBgVisual(); }
         } else if (tp === 'doodle_clear') {
           if (state.unlocked && doodleScreen.classList.contains('open')) {
-            dUndo = [];
-            const r = dCanvas.getBoundingClientRect();
-            dCtx.clearRect(0, 0, r.width, r.height);
+            dUndo = []; const r = dCanvas.getBoundingClientRect(); dCtx.clearRect(0, 0, r.width, r.height);
             showAppToast('Partner cleared doodle');
           }
         } else if (tp === 'live_request_offer') {
@@ -4583,15 +4722,12 @@
           try {
             const pc = createLivePeerConn(false, pl.msgId);
             await pc.setRemoteDescription(new RTCSessionDescription({ type: pl.type, sdp: pl.sdp }));
-            const ans = await pc.createAnswer();
-            await pc.setLocalDescription(ans);
+            const ans = await pc.createAnswer(); await pc.setLocalDescription(ans);
             await fbSendSignal('live_answer', { type: ans.type, sdp: ans.sdp, msgId: pl.msgId });
-            if (!document.getElementById('live-viewer-overlay').classList.contains('open')) {
-              showAppToast('Partner started Live Share — tap bubble!');
-            }
+            if (!document.getElementById('live-viewer-overlay').classList.contains('open')) showAppToast('Partner started Live Share — tap bubble!');
           } catch (_) {}
         } else if (tp === 'live_answer' && livePeerConn) {
-          try { await livePeerConn.setRemoteDescription(new RTCSessionDescription({ type: pl.type, sdp: pl.sdp })); } catch (_) {}
+          try { await livePeerConn.setRemoteDescription(new RTCSessionDescription(pl)); } catch (_) {}
         } else if (tp === 'live_ice') {
           queueOrAddIce(() => livePeerConn, pl.candidate);
         } else if (tp === 'live_heart') {
@@ -4618,13 +4754,11 @@
         } catch (_) { showAppToast('Valid JSON paste karo ⚠️'); }
       });
 
-            document.addEventListener('visibilitychange', () => {
+      document.addEventListener('visibilitychange', () => {
         if (document.hidden) { if (fb.live) fbSetPresence(false); }
         else if (fb.live) { fbHardReconnect('resume'); }
       });
-      window.addEventListener('pageshow', () => {
-        if (fb.live && !document.hidden) fbHardReconnect('pageshow');
-      });
+      window.addEventListener('pageshow', () => { if (fb.live && !document.hidden) fbHardReconnect('pageshow'); });
       window.addEventListener('online', () => {
         if (fb.live) {
           if (state.unlocked) showAppToast('Back online — syncing…');
@@ -4640,7 +4774,6 @@
       window.addEventListener('pagehide', () => { if (fb.live) fbSetPresence(false); });
       window.addEventListener('beforeunload', () => { if (fb.live) fbSetPresence(false); });
 
-
       /* =====================================================================
          13. BOOTSTRAP ON LOAD
          ===================================================================== */
@@ -4649,6 +4782,7 @@
         refreshCozyToggles();
         updateAutoLockUI();
         refreshProfileUI();
+        refreshNativeUI();
         renderBioNotes('');
         renderMessages();
         animateDoriThread();
@@ -4656,8 +4790,12 @@
         initChatAmbient();
         refreshCloudUI();
         syncComposerReadyState();
+        if (hasDoriNative()) {
+          doriNativeCall('setFlagSecure', { enabled: !!state.flagSecure });
+          doriNativeCall('ensureMediaPermissions', {});
+        }
         setTimeout(dismissIntroToNotes, 2900);
-        if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+        if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !hasDoriNative()) {
           navigator.serviceWorker.register('./sw.js').catch(() => {});
         }
         const ps = readCloudSession();
@@ -4669,4 +4807,3 @@
   </script>
 </body>
 </html>
-
