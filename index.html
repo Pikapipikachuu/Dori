@@ -785,7 +785,9 @@
       background-size: 100% 100%, 100% 100%, 100% 100%, 24px 24px, 100% 100%;
       opacity: 0; pointer-events: none; transition: opacity 0.45s ease;
     }
-    #chat-screen.active { opacity: 1; pointer-events: auto; }
+    #chat-screen { display: none; }
+    #chat-screen.active { display: flex; opacity: 1; pointer-events: auto; }
+    body:not(.chat-unlocked) #chat-screen { display: none !important; opacity: 0 !important; pointer-events: none !important; }
     #chat-screen.active .chat-header { animation: hdrSlideIn 0.42s var(--ease-spring) backwards; }
     #chat-screen.active .composer-area { animation: composerSlideIn 0.45s var(--ease-spring) 0.06s backwards; }
 
@@ -3223,13 +3225,15 @@
         });
         flushStatusAcks();
       }
-
-      function unlockChat() {
+              function unlockChat() {
         dismissIntroToNotes();
         state.unlocked = true;
         document.body.classList.add('chat-unlocked');
         notesScreen.classList.add('unlocked');
-        chatScreen.style.opacity = '';
+        chatScreen.style.display = 'flex';
+        chatScreen.style.opacity = '1';
+        chatScreen.style.pointerEvents = 'auto';
+        chatScreen.classList.add('active');
         chatScreen.style.pointerEvents = '';
         chatScreen.classList.add('active');
         const m = THEMES.find((t) => t.id === state.theme) || THEMES[0];
@@ -3248,6 +3252,11 @@
       function lockToNotes() {
         state.unlocked = false;
         document.body.classList.remove('chat-unlocked');
+        chatScreen.classList.remove('active');
+        chatScreen.style.display = 'none';
+        chatScreen.style.opacity = '0';
+        chatScreen.style.pointerEvents = 'none';
+        notesScreen.classList.remove('unlocked');
         chatScreen.classList.remove('active');
         chatScreen.style.opacity = '0';
         chatScreen.style.pointerEvents = 'none';
@@ -6591,18 +6600,16 @@ localStorage.setItem(OVERRIDE_CFG_KEY, JSON.stringify(p)); fb.ready = false; ref
 });
 /* Block #10 — Lifecycle Listeners (Force Native Auth Sync Before Background!) */
       document.addEventListener('visibilitychange', () => {
+        lockToNotes();
         if (document.hidden) {
-          state.unlocked = false;
-          document.body.classList.remove('chat-unlocked');
-          notesScreen.classList.remove('unlocked');
-          chatScreen.classList.remove('active');
           if (fb.live) {
             fbSetPresence(false);
             if (hasDoriNative()) syncNativeAuthSession(true, true);
           }
         } else {
-          lockToNotes();
-
+          const nid = window.__doriPendingNoteId;
+          window.__doriPendingNoteId = null;
+          if (nid) openBioNoteFromNotif(nid);
           if (fb.live) {
             fbHardReconnect('resume');
             if (hasDoriNative()) syncNativeAuthSession(false, false);
@@ -6641,7 +6648,15 @@ window.addEventListener('beforeunload', () => { if (fb.live) fbSetPresence(false
 /* =====================================================================
 13. BOOTSTRAP ON LOAD (+ BLOCK #11 EARLY NATIVE FCM FETCH!)
 ===================================================================== */
-window.addEventListener('load', () => {
+      try {
+        document.body.classList.remove('chat-unlocked');
+        const cs = document.getElementById('chat-screen');
+        const ns = document.getElementById('notes-screen');
+        if (cs) { cs.classList.remove('active'); cs.style.display = 'none'; cs.style.opacity = '0'; }
+        if (ns) ns.classList.remove('unlocked');
+      } catch (_) {}
+      window.addEventListener('load', () => {
+
 applyTheme(state.theme, null, false);
 applyEyeShield(state.eyeWarm, state.eyeDim, false);
 applyMotionPace(state.motionPace, false);
