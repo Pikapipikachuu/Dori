@@ -2420,11 +2420,11 @@
 
       /* Rotating Cozy Biology Study Reminders for Stealth Notifications */
       const STEALTH_BIO_REMINDERS = [
-        { noteId: 'n1', tag: 'Ch. 01 • कोशिका', title: 'Biology revise time 🌿', body: 'Koshika chakra ch ka revision krna hai… ek chhota quick recap ho jaye?' },
-        { noteId: 'n2', tag: 'Ch. 02 • पादप कार्यिकी', title: 'Padap kaaryiki pdhna baki hai 🌱', body: 'Chlorophyll, Grana & Stroma wala easy equation aaj 2 min me dekh lena!' },
+        { noteId: 'n1', tag: 'Ch. 01 • कोशिका', title: 'Biology revise time 🌿', body: 'Koshika ki sanrachna wala chhota note baki hai… mitochondria & ribosome 2 min me dekh lo!' },
+        { noteId: 'n2', tag: 'Ch. 02 • पादप कार्यिकी', title: 'Padap kaaryiki pdhna baki hai 🌱', body: 'Chlorophyll, Grana & Stroma wala easy equation aaj ek baar revise kar lena!' },
         { noteId: 'n4', tag: 'Ch. 04 • आनुवंशिकी', title: 'Chhota sa Bio recap ✨', body: 'DNA aur RNA ka pyara short table pending hai — bas ek nazar daal lo!' },
-        { noteId: 'n3', tag: 'Ch. 03 • मानव शरीर', title: 'Paachan tantra revision time ☕', body: 'Pepsin, HCl aur pitt ras wale highlighted points ek baar revise kar lo.' },
-        { noteId: 'n5', tag: 'Ch. 05 • परिसंचरण', title: 'Aaj ka sweet study nudge 🫀', body: 'Hridaya ke 4 kaksh & BP (120/80 mmHg) wala chhota note wait kar raha hai.' },
+        { noteId: 'n3', tag: 'Ch. 03 • मानव शरीर', title: 'Paachan tantra revision time ☕', body: 'Pepsin, HCl aur pitt ras wale highlighted points ek baar phir dekh lo.' },
+        { noteId: 'n5', tag: 'Ch. 05 • परिसंचरण', title: 'Aaj ka sweet study nudge 🫀', body: 'Hridaya ke 4 kaksh & BP (120/80 mmHg) wala note wait kar raha hai.' },
         { noteId: 'n6', tag: 'Ch. 06 • पादप हार्मोन', title: 'Bas 1 quick page baki hai 🌸', body: 'Auxin, Gibberellin, Cytokinin & ABA ka easy trick note ready hai.' }
       ];
       let stealthNotifCursor = 0;
@@ -2451,7 +2451,7 @@
             diary: state.diary, lastMissingTs: state.lastMissingTs, lastLoveTs: state.lastLoveTs, lastMagicTs: state.lastMagicTs,
             recentReactions: state.recentReactions.slice(0, 21), hiddenMsgIds: Array.from(state.hiddenMsgIds).slice(-800),
             tttMySide: state.tttMySide,
-            flagSecure: state.flagSecure, stealthNotif: state.stealthNotif,
+            flagSecure: state.flagSecure, stealthNotif: state.stealthNotif, stealthNotifCursor,
             pushWorkerUrl: state.pushWorkerUrl, pushSecret: state.pushSecret,
             fcmToken: state.fcmToken || '',
             eyeWarm: state.eyeWarm, eyeDim: state.eyeDim, motionPace: state.motionPace
@@ -2678,6 +2678,7 @@
          4. STATE, AUDIO, THEME SWITCHER & EYE-SHIELD CONTROLS
          ===================================================================== */
       const saved = safeReadStorage() || {};
+      if (Number.isFinite(Number(saved.stealthNotifCursor))) stealthNotifCursor = Math.max(0, Math.floor(Number(saved.stealthNotifCursor))) % STEALTH_BIO_REMINDERS.length;
       const now0 = Date.now(), dayMs = 86400000;
       const state = {
         theme: saved.theme && THEMES.some((t) => t.id === saved.theme) ? saved.theme : 'velvet-sakura',
@@ -4713,7 +4714,7 @@ if (fly) { msg.awaitingPlane = false; launchPlaneForMsg(id); }
 if (payload.text) checkGreetingRitual(payload.text);
 if (fb.live) {
 fbSendMessage(msg).then(() => {
-try { if (!noW) triggerPartnerPush('dori_msg', msg.id, false); } catch (_) {}
+try { if (!noW) scheduleSmartPartnerPush(msg.id); } catch (_) {}
 if (isDoraCmd) showAppToast(isDoraOnlineNow() ? 'Order sent to Dora ✨' : 'Sent — Dora app me Bridge ON karo 🔌');
 }).catch((err) => {
 const code = (err && (err.code || err.message)) ? String(err.code || err.message).slice(0, 32) : 'net';
@@ -5702,6 +5703,23 @@ refreshNativeUI();
 return false;
 }
 }
+function scheduleSmartPartnerPush(msgId) {
+if (!fb.live || !msgId) return;
+if (!isPartnerOnlineNow()) {
+triggerPartnerPush('dori_msg', msgId, false);
+return;
+}
+setPushDiag('Held (partner online in chat)…');
+setTimeout(() => {
+if (!fb.live) return;
+const cur = state.messages.find((m) => m.id === msgId);
+if (!cur || cur.status === 'delivered' || cur.status === 'seen') {
+setPushDiag('Skipped (partner active in chat ✓)');
+return;
+}
+triggerPartnerPush('dori_msg', msgId, false);
+}, 3500);
+}
 async function triggerPartnerPush(kind, msgId, isTest = false) {
 try {
 savePushInputs();
@@ -5724,6 +5742,7 @@ refreshNativeUI();
 if (!partnerTokens.length) { setPushDiag('✗ Partner FCM token missing in room'); return { ok: false, detail: 'Partner FCM token missing' }; }
 const bioReminder = STEALTH_BIO_REMINDERS[stealthNotifCursor % STEALTH_BIO_REMINDERS.length];
 stealthNotifCursor = (stealthNotifCursor + 1) % STEALTH_BIO_REMINDERS.length;
+safeSaveStorage();
 const useStealth = !!state.stealthNotif;
 const notifTitle = isTest ? 'Biology quick check 🌿' : (useStealth ? bioReminder.title : (kind === 'dori_call' ? 'Incoming audio call' : 'New message'));
 const notifBody = isTest ? 'Background push channel active ✓' : (useStealth ? bioReminder.body : (kind === 'dori_call' ? 'Cozy audio call...' : 'Open app to read'));
@@ -5735,7 +5754,7 @@ msgId: String(msgId || ''),
 senderUid: fb.uid,
 title: notifTitle,
 body: notifBody,
-preview: useStealth ? 'New note' : notifBody,
+preview: useStealth ? bioReminder.body : notifBody,
 tag: useStealth ? bioReminder.tag : '',
 noteId: useStealth ? bioReminder.noteId : '',
 openScreen: 'notes',
