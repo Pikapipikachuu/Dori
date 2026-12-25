@@ -134,7 +134,19 @@ if (!appGradle.includes('firebase-messaging')) {
 }
 
 if (process.env.HAS_KEYSTORE === '1' && !appGradle.includes('release.keystore')) {
-  const signingBlock = `
+  if (/signingConfigs\s*\{/.test(appGradle)) {
+    appGradle = appGradle.replace(
+      /signingConfigs\s*\{/,
+      `signingConfigs {
+        release {
+            storeFile file("release.keystore")
+            storePassword System.getenv("KEYSTORE_PASSWORD")
+            keyAlias System.getenv("KEY_ALIAS")
+            keyPassword System.getenv("KEY_PASSWORD")
+        }`
+    );
+  } else {
+    const signingBlock = `
     signingConfigs {
         release {
             storeFile file("release.keystore")
@@ -144,10 +156,12 @@ if (process.env.HAS_KEYSTORE === '1' && !appGradle.includes('release.keystore'))
         }
     }
 `;
-  appGradle = appGradle.replace(/buildTypes\s*\{/, `${signingBlock}\n    buildTypes {`);
+    appGradle = appGradle.replace(/buildTypes\s*\{/, `${signingBlock}\n    buildTypes {`);
+  }
+
   appGradle = appGradle.replace(
-    /release\s*\{/,
-    'release {\n            signingConfig signingConfigs.release'
+    /(buildTypes\s*\{[\s\S]*?release\s*\{)/,
+    '$1\n            signingConfig signingConfigs.release'
   );
 }
 
