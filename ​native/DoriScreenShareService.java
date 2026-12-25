@@ -96,9 +96,10 @@ public class DoriScreenShareService extends Service {
             dm.densityDpi = 320;
         }
 
-        int targetW = 540;
-        int targetH = Math.max(320, Math.round(targetW * (dm.heightPixels / (float) Math.max(1, dm.widthPixels))));
-        if (targetH % 2 != 0) targetH++;
+        final int targetW = 540;
+        int rawH = Math.max(320, Math.round(targetW * (dm.heightPixels / (float) Math.max(1, dm.widthPixels))));
+        if (rawH % 2 != 0) rawH++;
+        final int targetH = rawH;
 
         imageReader = ImageReader.newInstance(targetW, targetH, PixelFormat.RGBA_8888, 2);
         imageReader.setOnImageAvailableListener(reader -> {
