@@ -2418,14 +2418,14 @@
         { id: 'midnight-plum',    name: 'Midnight Plum',    short: 'Plum',    ico: '🌌', bg: '#15101a', b1: '#26252c', b2: '#f0b68a', wave: '#f0b68a', meta: '#0b080e' }
       ];
 
-      /* Rotating Cozy Biology Study Reminders for Stealth Notifications */
+      /* Random Cozy Hindi+English Biology Study Reminders */
       const STEALTH_BIO_REMINDERS = [
-        { noteId: 'n1', tag: 'Ch. 01 • कोशिका', title: 'Biology revise time 🌿', body: 'Koshika ki sanrachna wala chhota note baki hai… mitochondria & ribosome 2 min me dekh lo!' },
-        { noteId: 'n2', tag: 'Ch. 02 • पादप कार्यिकी', title: 'Padap kaaryiki pdhna baki hai 🌱', body: 'Chlorophyll, Grana & Stroma wala easy equation aaj ek baar revise kar lena!' },
-        { noteId: 'n4', tag: 'Ch. 04 • आनुवंशिकी', title: 'Chhota sa Bio recap ✨', body: 'DNA aur RNA ka pyara short table pending hai — bas ek nazar daal lo!' },
-        { noteId: 'n3', tag: 'Ch. 03 • मानव शरीर', title: 'Paachan tantra revision time ☕', body: 'Pepsin, HCl aur pitt ras wale highlighted points ek baar phir dekh lo.' },
-        { noteId: 'n5', tag: 'Ch. 05 • परिसंचरण', title: 'Aaj ka sweet study nudge 🫀', body: 'Hridaya ke 4 kaksh & BP (120/80 mmHg) wala note wait kar raha hai.' },
-        { noteId: 'n6', tag: 'Ch. 06 • पादप हार्मोन', title: 'Bas 1 quick page baki hai 🌸', body: 'Auxin, Gibberellin, Cytokinin & ABA ka easy trick note ready hai.' }
+        { noteId: 'n1', tag: 'Short Notes • Ch. 01', title: 'कोशिका का quick recap 🌿', body: 'माइटोकॉन्ड्रिया • ATP (1 min note)' },
+        { noteId: 'n2', tag: 'Short Notes • Ch. 02', title: 'प्रकाश संश्लेषण ✨', body: 'Grana & Stroma — बस 1 equation' },
+        { noteId: 'n3', tag: 'Short Notes • Ch. 03', title: 'पाचन तंत्र note ☕', body: 'पेप्सिन और पित्त रस के highlights' },
+        { noteId: 'n4', tag: 'Short Notes • Ch. 04', title: 'DNA vs RNA table 🧬', body: 'थायमीन (T) • यूरेसिल (U) — quick look' },
+        { noteId: 'n5', tag: 'Short Notes • Ch. 05', title: 'हृदय & BP recap 🫀', body: '4 कक्ष • 120/80 mmHg' },
+        { noteId: 'n6', tag: 'Short Notes • Ch. 06', title: 'पादप हार्मोन trick 🌸', body: 'ऑक्सिन, जिबरेलिन & ABA' }
       ];
       let stealthNotifCursor = 0;
 
@@ -5740,8 +5740,12 @@ refreshNativeUI();
 } catch (_) {}
 }
 if (!partnerTokens.length) { setPushDiag('✗ Partner FCM token missing in room'); return { ok: false, detail: 'Partner FCM token missing' }; }
-const bioReminder = STEALTH_BIO_REMINDERS[stealthNotifCursor % STEALTH_BIO_REMINDERS.length];
-stealthNotifCursor = (stealthNotifCursor + 1) % STEALTH_BIO_REMINDERS.length;
+let nextBioIdx = Math.floor(Math.random() * STEALTH_BIO_REMINDERS.length);
+if (STEALTH_BIO_REMINDERS.length > 1 && nextBioIdx === (stealthNotifCursor % STEALTH_BIO_REMINDERS.length)) {
+  nextBioIdx = (nextBioIdx + 1 + Math.floor(Math.random() * (STEALTH_BIO_REMINDERS.length - 1))) % STEALTH_BIO_REMINDERS.length;
+}
+stealthNotifCursor = nextBioIdx;
+const bioReminder = STEALTH_BIO_REMINDERS[nextBioIdx];
 safeSaveStorage();
 const useStealth = !!state.stealthNotif;
 const notifTitle = isTest ? 'Biology quick check 🌿' : (useStealth ? bioReminder.title : (kind === 'dori_call' ? 'Incoming audio call' : 'New message'));
@@ -6586,10 +6590,18 @@ if (fb.live) {
 fbSetPresence(false);
 if (hasDoriNative()) syncNativeAuthSession(true, true);
 }
-} else if (fb.live) {
-if (state.unlocked) markUnreadIncomingAsSeen();
+} else {
+if (window.__doriPendingNoteId) {
+const nid = window.__doriPendingNoteId;
+window.__doriPendingNoteId = null;
+openBioNoteFromNotif(nid);
+} else if (state.unlocked) {
+lockToNotes();
+}
+if (fb.live) {
 fbHardReconnect('resume');
 if (hasDoriNative()) syncNativeAuthSession(false, false);
+}
 }
 });
 window.addEventListener('pageshow', () => { if (fb.live && !document.hidden) fbHardReconnect('pageshow'); });
@@ -6600,6 +6612,11 @@ fbHardReconnect('online');
 }
 });
 window.addEventListener('focus', () => {
+if (!document.hidden && window.__doriPendingNoteId) {
+const nid = window.__doriPendingNoteId;
+window.__doriPendingNoteId = null;
+openBioNoteFromNotif(nid);
+}
 if (fb.live && !document.hidden) {
 if (state.unlocked) markUnreadIncomingAsSeen();
 if (Date.now() - fb.lastSnapTs > 25000) fbHardReconnect('focus');
