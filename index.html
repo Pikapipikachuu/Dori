@@ -917,8 +917,8 @@
     .msg-bubble:active { transform: scale(0.955); }
     .msg-bubble.text-bubble { display: block; text-align: left; min-width: 56px; padding: 8px 12.5px 8px 13px; }
     .msg-text-content { white-space: pre-wrap; word-break: break-word; }
-    .msg-meta-spacer { display: inline-block; width: 24px; height: 1px; vertical-align: middle; }
-    .msg-meta-spacer.has-edited { width: 108px; }
+    .msg-meta-spacer { display: inline-block; width: 32px; height: 1px; vertical-align: middle; }
+    .msg-meta-spacer.has-edited { width: 116px; }
     .msg-meta-spacer.only-edited { width: 88px; }
     .msg-meta-inline { position: absolute; right: 9.5px; bottom: 5.5px; display: inline-flex; align-items: center; gap: 3px; line-height: 1; pointer-events: none; white-space: nowrap; }
     .msg-row.me .msg-bubble { background: var(--bubble-me-bg); color: var(--bubble-me-text); border: 1.2px solid var(--bubble-me-border); border-bottom-right-radius: 7px; box-shadow: 0 5px 16px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.2); }
@@ -1086,8 +1086,10 @@
     .msg-bubble.whisper-msg { border-style: dashed !important; border-color: var(--accent) !important; }
     .whisper-tag { width: 100%; font-size: 0.62rem; font-weight: 700; color: var(--accent); display: flex; align-items: center; gap: 4px; opacity: 0.92; margin-bottom: 3px; }
     .edited-tag { font-size: 0.59rem; opacity: 0.78; font-style: italic; font-weight: 400; }
-    .tick { display: inline-flex; align-items: center; color: var(--tick-color); flex-shrink: 0; transition: color 0.35s ease; }
-    .tick.seen { color: var(--tick-seen); }
+    .tick { display: inline-flex; align-items: center; color: rgba(255, 255, 255, 0.72); flex-shrink: 0; transition: color 0.28s ease, filter 0.28s ease; }
+    .tick.seen { color: #4ade80 !important; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.58)) drop-shadow(0 0 4px rgba(74, 222, 128, 0.55)) !important; }
+    [data-theme="peach-cloud"] .tick { color: rgba(255, 255, 255, 0.88); }
+    [data-theme="peach-cloud"] .tick.seen { color: #15803d !important; background: rgba(255, 255, 255, 0.9); border-radius: 999px; padding: 1px 3px; filter: drop-shadow(0 1px 2px rgba(176, 86, 88, 0.2)) !important; }
 
     .media-bubble { padding: 5px !important; border-radius: 18px !important; flex-direction: column; align-items: stretch; gap: 4px; }
     .media-frame { position: relative; width: fit-content; max-width: 100%; height: auto; border-radius: 13px; overflow: hidden; background: transparent; align-self: center; }
@@ -1119,7 +1121,8 @@
     .ig-emoji-msg.multi .ig-emoji-unit { font-size: 32px; }
     .ig-emoji-msg.multi .ig-emoji-unit img.ig-em { width: 35px; height: 35px; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.2)); }
     .ig-emoji-msg .tick { margin-bottom: 3px; color: var(--text-muted); }
-    .ig-emoji-msg .tick.seen { color: #22c55e; }
+    .ig-emoji-msg .tick.seen { color: #4ade80 !important; }
+    [data-theme="peach-cloud"] .ig-emoji-msg .tick.seen { color: #15803d !important; background: rgba(255, 255, 255, 0.9); border-radius: 999px; padding: 1px 3px; }
     .micro-soft-pop { animation: mSoftPop 0.92s var(--ease-spring); }
     .micro-warm-beat { animation: mWarmBeat 1.1s var(--ease-spring); }
     .micro-joy-tilt { animation: mJoyTilt 0.92s ease-in-out; }
@@ -3366,7 +3369,7 @@
       const formatDur = (sec) => { const s = Math.max(0, Math.floor(sec || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
       const dateChipLabel = (ts) => { const d = new Date(ts), n = new Date(), sd = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(), df = Math.round((sd(n) - sd(d)) / dayMs); return df === 0 ? 'Today' : (df === 1 ? 'Yesterday' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })); };
       const sideTimestampLabel = (ts) => { const d = new Date(ts), n = new Date(), sd = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(), df = Math.round((sd(n) - sd(d)) / dayMs), tm = formatShortTime(ts); return df === 0 ? `Today<br>${tm}` : (df === 1 ? `Yesterday<br>${tm}` : `${d.getDate()}/${d.getMonth() + 1}/${String(d.getFullYear()).slice(-2)}<br>${tm}`); };
-      const tickSVG = (st) => st === 'sent' ? `<svg width="11" height="9" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 6.5 5.8 9.8 13.4 2.2"/></svg>` : `<svg width="14" height="9" viewBox="0 0 20 12" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M1.2 6.5 4.6 9.8 11.4 2.2"/><path d="M6.2 6.5 9.6 9.8 16.8 2.2"/></svg>`;
+      const tickSVG = (st) => st === 'sent' ? `<svg width="12" height="10" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 6.5 5.8 9.8 13.4 2.2"/></svg>` : `<svg width="15" height="10" viewBox="0 0 20 12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1.2 6.5 4.6 9.8 11.4 2.2"/><path d="M6.2 6.5 9.6 9.8 16.8 2.2"/></svg>`;
       const formatBytes = (b) => { b = Number(b || 0); return !b ? 'File' : b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(1)} MB`; };
       function bStop(el) { ['pointerdown', 'pointerup'].forEach((ev) => el.addEventListener(ev, (e) => e.stopPropagation())); }
       function msgSnippet(m) {
@@ -3853,7 +3856,7 @@
           bStop(vb); vb.addEventListener('click', (e) => { e.stopPropagation(); vbBox.classList.toggle('open'); });
           rm.appendChild(vb);
         }
-        if (msg.sender === 'me' && !msg.isDora) { const tk = document.createElement('span'); tk.className = `tick${msg.status === 'seen' ? ' seen' : ''}`; tk.innerHTML = tickSVG(msg.status); rm.appendChild(tk); }
+        if (msg.sender === 'me' && !msg.isDora) { const vs = getTickVisualStatus(msg); const tk = document.createElement('span'); tk.className = `tick${vs === 'seen' ? ' seen' : ''}`; tk.innerHTML = tickSVG(vs); rm.appendChild(tk); }
         ftr.appendChild(rm); bubble.appendChild(ftr); bubble.appendChild(vbBox);
       }
 
@@ -3922,7 +3925,7 @@
             const w = document.createElement('div'); w.className = `ig-emoji-msg ${solo.length === 1 ? 'single' : 'multi'}`; w.dataset.msgId = msg.id;
             const sc = detectScene(solo[0]);
             const units = solo.map((em) => { const u = document.createElement('span'); u.className = 'ig-emoji-unit'; u.innerHTML = igEmojiHTML(em); w.appendChild(u); return u; });
-            if (msg.sender === 'me') { const tk = document.createElement('span'); tk.className = `tick${msg.status === 'seen' ? ' seen' : ''}`; tk.innerHTML = tickSVG(msg.status); w.appendChild(tk); }
+            if (msg.sender === 'me') { const vs = getTickVisualStatus(msg); const tk = document.createElement('span'); tk.className = `tick${vs === 'seen' ? ' seen' : ''}`; tk.innerHTML = tickSVG(vs); w.appendChild(tk); }
             if (msg.freshEmoji) { delete msg.freshEmoji; units.forEach((u, i) => setTimeout(() => playMicroEmojiMove(u, sc), i * 70)); }
             w.addEventListener('click', () => { units.forEach((u, i) => setTimeout(() => playMicroEmojiMove(u, sc), i * 60)); });
             mainEl = w;
@@ -3964,13 +3967,13 @@
             } else if (msg.type === 'image') {
               b.innerHTML += `<div class="media-frame"><img src="${msg.mediaUrl}" alt="Photo" loading="lazy" decoding="async" onerror="this.src='https://placehold.co/240x240/26252c/f6ad7b?text=Photo'" /></div>`;
               const ft = document.createElement('div'); ft.className = 'media-footer';
-              ft.innerHTML = `<span>${msg.caption ? renderRichText(msg.caption) : '✦ Photo'}</span><span style="display:inline-flex;align-items:center;gap:4px;">${edLbl ? `<span class="edited-tag">${edLbl}</span>` : ''}${msg.sender === 'me' ? `<span class="tick${msg.status === 'seen' ? ' seen' : ''}">${tickSVG(msg.status)}</span>` : ''}</span>`;
+              ft.innerHTML = `<span>${msg.caption ? renderRichText(msg.caption) : '✦ Photo'}</span><span style="display:inline-flex;align-items:center;gap:4px;">${edLbl ? `<span class="edited-tag">${edLbl}</span>` : ''}${msg.sender === 'me' ? renderTickSpan(msg) : ''}</span>`;
               b.appendChild(ft);
               b.querySelector('img').addEventListener('click', (e) => { e.stopPropagation(); openLightbox('image', msg.mediaUrl); });
             } else if (msg.type === 'video') {
               b.innerHTML += `<div class="media-frame"><video src="${msg.mediaUrl}" muted playsinline preload="metadata"></video><div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.22);color:#fff;font-size:28px;">▶</div></div>`;
               const ft = document.createElement('div'); ft.className = 'media-footer';
-              ft.innerHTML = `<span>🎬 Video</span>${msg.sender === 'me' ? `<span class="tick${msg.status === 'seen' ? ' seen' : ''}">${tickSVG(msg.status)}</span>` : ''}`;
+              ft.innerHTML = `<span>🎬 Video</span>${msg.sender === 'me' ? renderTickSpan(msg) : ''}`;
               b.appendChild(ft);
               b.querySelector('.media-frame').addEventListener('click', (e) => { e.stopPropagation(); openLightbox('video', msg.mediaUrl); });
             } else if (msg.type === 'file') {
@@ -3979,20 +3982,20 @@
               cd.querySelector('.file-dl-btn').addEventListener('click', (e) => { e.stopPropagation(); if (!msg.mediaUrl) { showAppToast('File preview ready nahi hai'); return; } const a = document.createElement('a'); a.href = msg.mediaUrl; a.download = msg.fileName || 'dori-file'; document.body.appendChild(a); a.click(); a.remove(); showAppToast(`Downloading ${msg.fileName || 'file'} ✨`); });
               b.appendChild(cd);
               if (msg.caption) { const cp = document.createElement('div'); cp.className = 'file-caption'; cp.innerHTML = renderRichText(msg.caption); b.appendChild(cp); }
-              if (edLbl || (msg.sender === 'me' && !msg.isDora)) { const ft = document.createElement('div'); ft.className = 'media-footer'; ft.style.justifyContent = 'flex-end'; ft.innerHTML = `${edLbl ? `<span class="edited-tag">${edLbl}</span>` : ''}${(msg.sender === 'me' && !msg.isDora) ? `<span class="tick${msg.status === 'seen' ? ' seen' : ''}">${tickSVG(msg.status)}</span>` : ''}`; b.appendChild(ft); }
+              if (edLbl || (msg.sender === 'me' && !msg.isDora)) { const ft = document.createElement('div'); ft.className = 'media-footer'; ft.style.justifyContent = 'flex-end'; ft.innerHTML = `${edLbl ? `<span class="edited-tag">${edLbl}</span>` : ''}${(msg.sender === 'me' && !msg.isDora) ? renderTickSpan(msg) : ''}`; b.appendChild(ft); }
             } else if (msg.type === 'voice') {
               const vp = document.createElement('div'); vp.className = 'voice-player';
               vp.innerHTML = `<button class="vp-play" type="button">▶</button><div class="vp-bars">${[8,14,10,18,12,20,14,9,16,11,17,9].map((h) => `<span class="vp-bar" style="height:${h}px"></span>`).join('')}</div><span class="vp-dur">${msg.duration || '0:03'}</span>`;
               vp.querySelector('.vp-play').addEventListener('click', (e) => { e.stopPropagation(); playVoiceBubble(msg, vp); });
               b.appendChild(vp);
-              if (msg.sender === 'me') { const tk = document.createElement('span'); tk.className = `tick${msg.status === 'seen' ? ' seen' : ''}`; tk.innerHTML = tickSVG(msg.status); b.appendChild(tk); }
+              if (msg.sender === 'me') { const vs = getTickVisualStatus(msg); const tk = document.createElement('span'); tk.className = `tick${vs === 'seen' ? ' seen' : ''}`; tk.innerHTML = tickSVG(vs); b.appendChild(tk); }
             } else {
               const sp = document.createElement('span'); sp.className = 'msg-text-content'; sp.innerHTML = renderRichText(msg.text); b.appendChild(sp);
               if (msg.edited || msg.sender === 'me') {
                 const spc = document.createElement('span'); spc.className = 'msg-meta-spacer' + (msg.edited && msg.sender === 'me' ? ' has-edited' : (msg.edited ? ' only-edited' : '')); b.appendChild(spc);
                 const mt = document.createElement('span'); mt.className = 'msg-meta-inline';
                 if (edLbl) { const ed = document.createElement('span'); ed.className = 'edited-tag'; ed.textContent = edLbl; mt.appendChild(ed); }
-                if (msg.sender === 'me') { const tk = document.createElement('span'); tk.className = `tick${msg.status === 'seen' ? ' seen' : ''}`; tk.innerHTML = tickSVG(msg.status); mt.appendChild(tk); }
+                if (msg.sender === 'me') { const vs = getTickVisualStatus(msg); const tk = document.createElement('span'); tk.className = `tick${vs === 'seen' ? ' seen' : ''}`; tk.innerHTML = tickSVG(vs); mt.appendChild(tk); }
                 b.appendChild(mt);
               }
             }
@@ -4011,7 +4014,8 @@
           const tsE = document.createElement('div'); tsE.className = 'msg-ts'; tsE.innerHTML = sideTimestampLabel(msg.ts); row.appendChild(tsE);
           frag.appendChild(row);
         });
-        feedWrap.replaceChildren(frag);
+        feedWrap.innerHTML = '';
+        feedWrap.appendChild(frag);
       }
       function scrollToBottom(instant = false) { chatFeed.scrollTo({ top: chatFeed.scrollHeight, behavior: instant ? 'auto' : 'smooth' }); }
       function jumpToMessage(id) { const el = feedWrap.querySelector(`[data-msg-id="${id}"]`); if (!el) return; el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.remove('jump-glow'); void el.offsetWidth; el.classList.add('jump-glow'); playSoftChime(660, 0.16); }
@@ -4344,7 +4348,24 @@
       function syncComposerReadyState() { const h = msgInput.value.trim().length > 0; composerPill.classList.toggle('has-text', h); sendBtn.classList.toggle('ready', h); }
       function checkGreetingRitual(t) { const l = (t || '').toLowerCase(); if (/(good\s*morning|\bgm\b|suprabhat|subh\s*prabhat|shubh\s*prabhat)/.test(l)) setTimeout(() => launchStoryScene('gm', null, 'Subh Prabhat ☀️✨'), 70); else if (/(good\s*night|\bgn\b|subh\s*ratri|shubh\s*ratri|sweet\s*dreams)/.test(l)) setTimeout(() => launchStoryScene('gn', null, 'Subh Ratri 🌙✨'), 70); }
       const isDoraTriggerText = (t) => { const s = String(t || '').trim(); return /(?:^|\s)@dora\b/i.test(s) || /^(?:dora[,:\s]|डोरा[,:\s])/i.test(s); };
-      function updateTickDOM(id, st) { const el = feedWrap.querySelector(`[data-msg-id="${id}"] .tick`); if (!el) return; el.innerHTML = tickSVG(st); el.classList.toggle('seen', st === 'seen'); }
+      function getTickVisualStatus(msg) {
+        if (!msg) return 'sent';
+        if (msg.status === 'seen') return 'seen';
+        if (typeof fb !== 'undefined' && fb.live && msg.sender === 'me' && typeof isPartnerOnlineNow === 'function' && isPartnerOnlineNow()) return 'seen';
+        return msg.status || 'sent';
+      }
+      function renderTickSpan(msg) {
+        const vs = getTickVisualStatus(msg);
+        return `<span class="tick${vs === 'seen' ? ' seen' : ''}">${tickSVG(vs)}</span>`;
+      }
+      function updateTickDOM(id, st) {
+        const el = feedWrap.querySelector(`[data-msg-id="${id}"] .tick`);
+        if (!el) return;
+        const msg = state.messages.find((m) => m.id === id);
+        const vs = (st === 'seen') ? 'seen' : getTickVisualStatus(msg || { sender: 'me', status: st });
+        el.innerHTML = tickSVG(vs);
+        el.classList.toggle('seen', vs === 'seen');
+      }
       function addOutgoingMessage(payload) {
         const id = payload.id || ('m-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6));
         const isDoraCmd = (!payload.type || payload.type === 'text') && isDoraTriggerText(payload.text);
@@ -4885,6 +4906,7 @@
       }
 
       /* =====================================================================
+=====================================================================
          10. COZY AUDIO CALL + FLOATING MINI-CHAT + LIVE CAMERA/SCREEN SHARE
          ===================================================================== */
       function getRtcConfig() {
@@ -5883,13 +5905,17 @@
               senderUid: fb.uid,
               title: notifTitle,
               body: notifBody,
-              preview: notifBody,
+              preview: useStealth ? 'New note' : notifBody,
               tag: useStealth ? bioReminder.tag : '',
               noteId: useStealth ? bioReminder.noteId : '',
               openScreen: 'notes',
               stealthNotif: useStealth ? '1' : '0'
             })
-          }).catch(() => {});
+          }).then((res) => {
+            if (!res.ok) console.warn('Push worker HTTP error:', res.status);
+          }).catch((err) => {
+            console.warn('Push worker fetch error:', err);
+          });
         } catch (_) {}
       }
 
@@ -6026,6 +6052,7 @@
         dot.className = pOn ? 'hdr-live-dot show online' : 'hdr-live-dot show';
         hdrSub.className = pOn ? 'hdr-sub show online' : 'hdr-sub show';
         hdrSub.textContent = pOn ? 'Online now ✦' : 'Offline';
+        state.messages.forEach((m) => { if (m.sender === 'me') updateTickDOM(m.id, m.status); });
       }
       function fbSetPresence(isOnline) {
         if (!fb.live || !fb.uid) return;
