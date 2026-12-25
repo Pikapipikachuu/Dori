@@ -9,11 +9,15 @@ function base64Url(input) {
 }
 
 function pemToArrayBuffer(pem) {
-  const clean = pem.replace(/\\n/g, '\n').replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
+  const clean = String(pem || '').replace(/\\n/g, '\n').replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
   const bin = atob(clean);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return bytes.buffer;
+}
+
+function safeStr(val, maxLen = 240) {
+  return String(val ?? '').slice(0, maxLen);
 }
 
 async function getAccessToken(env) {
@@ -65,34 +69,77 @@ export default {
       return new Response('Unauthorized', { status: 401, headers: CORS });
     }
     try {
-      const { token, type, roomId, msgId, senderUid, stealthNotif } = await request.json();
-      if (!token) return new Response('Missing token', { status: 400, headers: CORS });
+      const payload = await request.json();
+      const rawTokens = Array.isArray(payload.tokens)
+        ? payload.tokens
+        : (payload.token ? [payload.token] : []);
+      const tokens = Array.from(new Set(
+        rawTokens
+          .filter((t) => typeof t === 'string')
+          .map((t) => t.trim())
+          .filter((t) => t.length > 20)
+      ));
+      if (!tokens.length) {
+        return new Response(JSON.stringify({ ok: false, error: 'Missing token(s)' }), {
+          status: 400,
+          headers: { ...CORS, 'Content-Type': 'application/json' }
+        });
+      }
+
+      const msgKind = safeStr(payload.kind || payload.type || 'dori_msg', 32);
+      const isStealth = !(payload.stealthNotif === '0' || payload.stealthNotif === false || payload.stealthNotif === 0);
+      const dataFields = {
+        type: msgKind,
+        kind: msgKind,
+        roomId: safeStr(payload.roomId, 120),
+        msgId: safeStr(payload.msgId, 120),
+        senderUid: safeStr(payload.senderUid, 120),
+        title: safeStr(payload.title, 120),
+        body: safeStr(payload.body, 280),
+        preview: safeStr(payload.preview || payload.body, 280),
+        tag: safeStr(payload.tag, 80),
+        noteId: safeStr(payload.noteId, 32),
+        openScreen: safeStr(payload.openScreen || 'notes', 32),
+        stealthNotif: isStealth ? '1' : '0'
+      };
 
       const accessToken = await getAccessToken(env);
-      const fcmRes = await fetch(`https://fcm.googleapis.com/v1/projects/${env.FCM_PROJECT_ID}/messages:send`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          message: {
-            token: String(token),
-            android: { priority: 'HIGH', ttl: '86400s' },
-            data: {
-              type: String(type || 'dori_msg'),
-              roomId: String(roomId || ''),
-              msgId: String(msgId || ''),
-              senderUid: String(senderUid || ''),
-              stealthNotif: String(stealthNotif === '0' ? '0' : '1')
+      const fcmUrl = `https://fcm.googleapis.com/v1/projects/${env.FCM_PROJECT_ID}/messages:send`;
+
+      const results = await Promise.all(tokens.map(async (tok) => {
+        const fcmRes = await fetch(fcmUrl, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            message: {
+              token: tok,
+              android: { priority: 'HIGH', ttl: '86400s' },
+              data: dataFields
             }
-          }
-        })
-      });
-      const out = await fcmRes.text();
-      return new Response(out, { status: fcmRes.status, headers: { ...CORS, 'Content-Type': 'application/json' } });
+          })
+        });
+        const text = await fcmRes.text().catch(() => '');
+        return { ok: fcmRes.ok, status: fcmRes.status, error: fcmRes.ok ? null : text.slice(0, 180) };
+      }));
+
+      const sent = results.filter((r) => r.ok).length;
+      const failed = results.length - sent;
+      const firstErr = results.find((r) => !r.ok)?.error || null;
+      return new Response(
+        JSON.stringify({ ok: sent > 0, sent, failed, error: sent > 0 ? null : firstErr }),
+        {
+          status: sent > 0 ? 200 : 502,
+          headers: { ...CORS, 'Content-Type': 'application/json' }
+        }
+      );
     } catch (err) {
-      return new Response(JSON.stringify({ error: err.message }), { status: 500, headers: { ...CORS, 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify({ ok: false, error: err.message }), {
+        status: 500,
+        headers: { ...CORS, 'Content-Type': 'application/json' }
+      });
     }
   }
 };
