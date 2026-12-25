@@ -2264,6 +2264,7 @@
         <div class="set-sub" id="partner-fcm-status" style="margin-top:2px;">Partner FCM: —</div>
         <div class="set-sub" id="native-auth-status" style="margin-top:2px;">Native Auth Sync: —</div>
         <div class="set-sub" id="last-push-status" style="margin-top:2px;">Last Push: Idle</div>
+        <div class="set-sub" id="tick-ack-status" style="margin-top:2px;">Tick ACK Sync: Idle</div>
         <div style="display:flex;gap:6px;margin-top:8px;">
           <button type="button" class="att-btn" id="btn-sync-fcm" style="flex:1;padding:7px 8px;font-size:0.72rem;">🔄 Sync Token</button>
           <button type="button" class="att-btn game-accent" id="btn-test-push" style="flex:1;padding:7px 8px;font-size:0.72rem;">📨 Test Push</button>
@@ -3211,14 +3212,15 @@
       function markUnreadIncomingAsSeen() {
         if (!fb.live || document.hidden || !state.unlocked) return;
         state.messages.forEach((m) => {
-          if (m.sender === 'them' && !m.isDora && m.status !== 'seen' && m.type !== 'call_log') {
-            const prevStatus = m.status;
-            m.status = 'seen';
-            Promise.resolve(fbUpdateMessageFields(m.id, { status: 'seen' }))
-              .then((ok) => { if (ok === false) m.status = prevStatus; })
-              .catch(() => { m.status = prevStatus; });
+          if (m.sender === 'them' && !m.isDora && m.type !== 'call_log') {
+            const alreadyAcked = fb.ackedStatusMap.get(m.id);
+            if (m.status !== 'seen' || alreadyAcked !== 'seen') {
+              m.status = 'seen';
+              queueMsgStatusAck(m.id, m.ts, 'seen');
+            }
           }
         });
+        flushStatusAcks();
       }
 
       function unlockChat() {
@@ -3234,6 +3236,7 @@
         if (fb.live) {
           fbSetPresence(true);
           markUnreadIncomingAsSeen();
+          forceCatchUpSync();
           checkPendingLoveAlert();
           refreshCloudUI();
           if (hasDoriNative()) syncNativeAuthSession(false);
@@ -5601,6 +5604,8 @@ const naEl = document.getElementById('native-auth-status');
 if (naEl) naEl.textContent = `Native Auth Sync: ${native ? (fb.lastNativeAuthStatus || 'Pending…') : 'Browser mode'}`;
 const lpEl = document.getElementById('last-push-status');
 if (lpEl) lpEl.textContent = `Last Push: ${fb.lastPushStatus || 'Idle'}`;
+const taEl = document.getElementById('tick-ack-status');
+if (taEl) taEl.textContent = `Tick ACK Sync: ${fb.lastAckStatus || 'Idle'}`;
 }
 if (fsSw) fsSw.addEventListener('click', async () => {
 state.flagSecure = !state.flagSecure;
@@ -5656,19 +5661,20 @@ clearTimeout(fb.fcmRetryTimer);
 safeSaveStorage(); refreshNativeUI();
 ensureOwnFcmTokenInRoom(true);
 };
-async function syncNativeAuthSession(force = false) {
+async function syncNativeAuthSession(force = false, useCachedOnly = false) {
 if (!hasDoriNative() || !fb.live || !fb.auth || !fb.auth.currentUser) return false;
 const now = Date.now();
 const needsTokenUpload = Boolean(state.fcmToken && fb.roomData?.fcmTokens?.[fb.uid] !== state.fcmToken);
-const tokenAged = (now - fb.lastIdTokenRefreshTs) > (35 * 60 * 1000);
+const tokenAged = (now - fb.lastIdTokenRefreshTs) > (25 * 60 * 1000);
 if (!force && !needsTokenUpload && !tokenAged && (now - fb.authSyncTs < 15000) && state.fcmToken) return true;
 fb.authSyncTs = now;
 try {
 const cfg = getEffectiveFirebaseConfig() || DORI_FIREBASE_CONFIG;
 const user = fb.auth.currentUser;
-const forceIdRefresh = force || tokenAged || !fb.lastIdTokenRefreshTs;
+const forceIdRefresh = !useCachedOnly && (force || tokenAged || !fb.lastIdTokenRefreshTs);
 const idToken = await user.getIdToken(forceIdRefresh);
 if (forceIdRefresh && idToken) fb.lastIdTokenRefreshTs = now;
+if (idToken) { fb.cachedIdToken = idToken; fb.cachedIdTokenTs = now; }
 const refreshToken = user.refreshToken || (user.stsTokenManager && user.stsTokenManager.refreshToken) || '';
 await doriNativeCall('syncAuthSession', {
 idToken, refreshToken, uid: fb.uid,
@@ -5868,7 +5874,9 @@ processedSignals: new Set(), typingTimer: null, lastTypingSent: 0, reattachTimer
 lastSnapTs: 0, reconnecting: false, lastReconnectTs: 0, lastErrToastTs: 0,
 authSyncTs: 0, lastIdTokenRefreshTs: 0, lastTokenUploadTs: 0, fcmRetryTimer: null,
 fcmRetryCount: 0, nativeSyncTimer: null,
-lastNativeAuthStatus: '—', lastPushStatus: 'Idle'
+lastNativeAuthStatus: '—', lastPushStatus: 'Idle', lastAckStatus: 'Idle',
+pendingStatusAcks: new Map(), ackedStatusMap: new Map(), ackFlushTimer: null, ackRetryTimer: null, ackFlushing: false,
+lastSentDeliveredTs: 0, lastSentReadTs: 0, roomWatermarkBlocked: false, cachedIdToken: '', cachedIdTokenTs: 0, catchUpBusy: false
 };
 const decCache = new Map();
 function isDoraOnlineNow() { const hb = Number(fb.roomData && fb.roomData.doraHeartbeatTs ? fb.roomData.doraHeartbeatTs : 0); return fb.live && hb > 0 && (Date.now() - hb < 80000); }
@@ -5892,7 +5900,10 @@ hdrSub.textContent = pOn ? 'Online now ✦' : 'Offline';
 }
 function fbSetPresence(isOnline) {
 if (!fb.live || !fb.uid) return;
-fbUpdateRoomFields({ [`presence.${fb.uid}`]: (isOnline && !document.hidden && state.unlocked) ? Date.now() : 0 });
+const val = (isOnline && !document.hidden && state.unlocked) ? Date.now() : 0;
+const patch = { [`presence.${fb.uid}`]: val };
+if (val === 0) fbRestPatchRoomFields(patch);
+withTimeout(fbUpdateRoomFields(patch), 800).then((r) => { if (r !== true && val > 0) fbRestPatchRoomFields(patch); });
 }
 function getEffectiveFirebaseConfig() {
 if (DORI_FIREBASE_CONFIG && DORI_FIREBASE_CONFIG.apiKey && DORI_FIREBASE_CONFIG.projectId) return DORI_FIREBASE_CONFIG;
@@ -5910,7 +5921,7 @@ import('https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js')
 ]);
 fb.mod = fsM; fb.app = aM.getApps().length ? aM.getApp() : aM.initializeApp(cfg); fb.auth = auM.getAuth(fb.app);
 if (!fb.db) {
-try { fb.db = fsM.initializeFirestore(fb.app, { experimentalAutoDetectLongPolling: true }); }
+try { fb.db = fsM.initializeFirestore(fb.app, { experimentalForceLongPolling: true }); }
 catch (_) { fb.db = fsM.getFirestore(fb.app); }
 }
 if (!fb.auth.currentUser) await auM.signInAnonymously(fb.auth);
@@ -5978,6 +5989,10 @@ clearTimeout(fb.reattachTimer);
 clearTimeout(fb.fcmRetryTimer); fb.fcmRetryTimer = null;
 clearInterval(fb.nativeSyncTimer); fb.nativeSyncTimer = null;
 clearInterval(fb.presenceTimer); fb.presenceTimer = null;
+clearTimeout(fb.ackFlushTimer); fb.ackFlushTimer = null;
+clearTimeout(fb.ackRetryTimer); fb.ackRetryTimer = null;
+fb.pendingStatusAcks.clear(); fb.ackedStatusMap.clear(); fb.ackFlushing = false;
+fb.lastSentDeliveredTs = 0; fb.lastSentReadTs = 0; fb.roomWatermarkBlocked = false;
 fb.unsubs.forEach((f) => { try { f(); } catch (_) {} });
 fb.unsubs = []; fb.live = false; fb.roomData = null;
 fb.lastSnapTs = 0; fb.reconnecting = false;
@@ -6052,16 +6067,226 @@ return false;
 if (!silent) { btn.disabled = false; btn.textContent = 'Connect Sync ☁️'; }
 }
 }
+const STATUS_RANK = { sent: 1, delivered: 2, seen: 3 };
+const maxStatus = (a, b) => ((STATUS_RANK[b] || 0) > (STATUS_RANK[a] || 0)) ? b : (a || 'sent');
+function setAckDiag(msg) {
+fb.lastAckStatus = String(msg || 'Idle');
+const el = document.getElementById('tick-ack-status');
+if (el) el.textContent = `Tick ACK Sync: ${fb.lastAckStatus}`;
+}
+async function getFreshIdTokenFast(allowRefresh = false) {
+try {
+if (!fb.auth || !fb.auth.currentUser) return fb.cachedIdToken || '';
+const age = Date.now() - Number(fb.cachedIdTokenTs || 0);
+if (!allowRefresh && fb.cachedIdToken && age < 25 * 60 * 1000) return fb.cachedIdToken;
+const tok = await fb.auth.currentUser.getIdToken(!!allowRefresh);
+if (tok) { fb.cachedIdToken = tok; fb.cachedIdTokenTs = Date.now(); return tok; }
+} catch (_) {}
+return fb.cachedIdToken || '';
+}
+function withTimeout(promise, ms) {
+return Promise.race([
+promise,
+new Promise((resolve) => setTimeout(() => resolve('__timeout__'), ms))
+]);
+}
+async function fbRestPatchMessageStatus(msgId, st) {
+try {
+const cfg = getEffectiveFirebaseConfig();
+if (!cfg || !cfg.projectId || !fb.roomCode) return false;
+const tok = await getFreshIdTokenFast(false);
+if (!tok) return false;
+const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/dori_rooms/${encodeURIComponent(fb.roomCode)}/messages/${encodeURIComponent(msgId)}?updateMask.fieldPaths=status`;
+const doPatch = (t) => fetch(url, {
+method: 'PATCH', keepalive: true,
+headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${t}` },
+body: JSON.stringify({ fields: { status: { stringValue: String(st) } } })
+});
+let res = await doPatch(tok);
+if (res.status === 401) {
+const fresh = await getFreshIdTokenFast(true);
+if (!fresh || fresh === tok) { setAckDiag('✗ msg HTTP 401'); return false; }
+res = await doPatch(fresh);
+}
+if (!res.ok) setAckDiag(`✗ msg HTTP ${res.status}`);
+return res.ok;
+} catch (_) { return false; }
+}
+async function fbRestPatchRoomFields(fieldsObj) {
+try {
+const cfg = getEffectiveFirebaseConfig();
+if (!cfg || !cfg.projectId || !fb.roomCode || !fieldsObj) return { ok: false, status: 0 };
+const tok = await getFreshIdTokenFast(false);
+if (!tok) return { ok: false, status: 0 };
+const masks = [];
+const fsFields = {};
+for (const [k, v] of Object.entries(fieldsObj)) {
+if (k.includes('.')) {
+const [mp, sub] = k.split('.');
+if (!/^[A-Za-z0-9_]+$/.test(mp) || !/^[A-Za-z0-9_]+$/.test(sub)) continue;
+masks.push(`updateMask.fieldPaths=${mp}.${sub}`);
+if (!fsFields[mp]) fsFields[mp] = { mapValue: { fields: {} } };
+fsFields[mp].mapValue.fields[sub] = { integerValue: String(Math.round(Number(v) || 0)) };
+} else if (/^[A-Za-z0-9_]+$/.test(k)) {
+masks.push(`updateMask.fieldPaths=${k}`);
+fsFields[k] = { integerValue: String(Math.round(Number(v) || 0)) };
+}
+}
+if (!masks.length) return { ok: false, status: 0 };
+masks.push('updateMask.fieldPaths=updatedAt');
+fsFields.updatedAt = { integerValue: String(Date.now()) };
+const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/(default)/documents/dori_rooms/${encodeURIComponent(fb.roomCode)}?${masks.join('&')}`;
+const doPatch = (t) => fetch(url, {
+method: 'PATCH', keepalive: true,
+headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${t}` },
+body: JSON.stringify({ fields: fsFields })
+});
+let res = await doPatch(tok);
+if (res.status === 401) {
+const fresh = await getFreshIdTokenFast(true);
+if (!fresh || fresh === tok) return { ok: false, status: 401 };
+res = await doPatch(fresh);
+}
+if (!res.ok) setAckDiag(`✗ room HTTP ${res.status}`);
+return { ok: res.ok, status: res.status };
+} catch (_) { return { ok: false, status: 0 }; }
+}
+function getPartnerStatusWatermarks(roomData) {
+if (!roomData || !fb.uid) return { deliveredTs: 0, readTs: 0 };
+const activeMembers = Array.isArray(roomData.members) ? roomData.members : [];
+const readMap = (roomData.lastReadMsgTs && typeof roomData.lastReadMsgTs === 'object') ? roomData.lastReadMsgTs : {};
+const delMap = (roomData.lastDeliveredMsgTs && typeof roomData.lastDeliveredMsgTs === 'object') ? roomData.lastDeliveredMsgTs : {};
+const pickMax = (mp) => {
+let mx = 0;
+Object.entries(mp).forEach(([u, v]) => {
+if (u !== fb.uid && (!activeMembers.length || activeMembers.includes(u))) {
+const n = Number(v || 0);
+if (n > mx && n <= Date.now() + 600000) mx = n;
+}
+});
+if (!mx) {
+Object.entries(mp).forEach(([u, v]) => {
+if (u !== fb.uid) {
+const n = Number(v || 0);
+if (n > mx && n <= Date.now() + 600000) mx = n;
+}
+});
+}
+return mx;
+};
+const readTs = pickMax(readMap);
+const deliveredTs = Math.max(readTs, pickMax(delMap));
+return { deliveredTs, readTs };
+}
+function applyRoomWatermarksToMessages(roomData) {
+const { deliveredTs, readTs } = getPartnerStatusWatermarks(roomData);
+if (!deliveredTs && !readTs) return;
+state.messages.forEach((m) => {
+if (m.sender !== 'me' || m.isDora) return;
+let nxt = m.status || 'sent';
+if (readTs > 0 && Number(m.ts || 0) <= readTs) nxt = maxStatus(nxt, 'seen');
+else if (deliveredTs > 0 && Number(m.ts || 0) <= deliveredTs) nxt = maxStatus(nxt, 'delivered');
+if (nxt !== m.status) {
+m.status = nxt;
+updateTickDOM(m.id, nxt);
+}
+});
+}
+function queueMsgStatusAck(msgId, msgTs, targetSt) {
+if (!fb.live || !msgId || (targetSt !== 'delivered' && targetSt !== 'seen')) return;
+const curAcked = fb.ackedStatusMap.get(msgId);
+if (curAcked && (STATUS_RANK[curAcked] || 0) >= (STATUS_RANK[targetSt] || 0)) return;
+const curPend = fb.pendingStatusAcks.get(msgId);
+const curPendSt = curPend ? curPend.st : null;
+const mergedSt = maxStatus(curPendSt, targetSt);
+const safeTs = (Number(msgTs || 0) > 0 && Number(msgTs || 0) <= Date.now() + 600000) ? Number(msgTs) : 0;
+fb.pendingStatusAcks.set(msgId, { st: mergedSt, ts: safeTs });
+if (!fb.ackFlushTimer) {
+fb.ackFlushTimer = setTimeout(() => { fb.ackFlushTimer = null; flushStatusAcks(); }, 50);
+}
+}
+async function flushStatusAcks() {
+if (!fb.live || !fb.uid || fb.ackFlushing || !fb.pendingStatusAcks.size) return;
+fb.ackFlushing = true;
+let failedAny = false;
+let maxDelTs = fb.lastSentDeliveredTs;
+let maxReadTs = fb.lastSentReadTs;
+try {
+const batch = Array.from(fb.pendingStatusAcks.entries());
+batch.forEach(([, info]) => {
+if (info.ts > 0) {
+if (info.st === 'seen') {
+if (info.ts > maxReadTs) maxReadTs = info.ts;
+if (info.ts > maxDelTs) maxDelTs = info.ts;
+} else if (info.st === 'delivered' && info.ts > maxDelTs) {
+maxDelTs = info.ts;
+}
+}
+});
+const roomPatch = {};
+if (!fb.roomWatermarkBlocked) {
+if (maxReadTs > fb.lastSentReadTs) roomPatch[`lastReadMsgTs.${fb.uid}`] = maxReadTs;
+if (maxDelTs > fb.lastSentDeliveredTs) roomPatch[`lastDeliveredMsgTs.${fb.uid}`] = maxDelTs;
+}
+if (Object.keys(roomPatch).length > 0) {
+const rSdk = await withTimeout(fbUpdateRoomFields(roomPatch), 800);
+if (rSdk === true) {
+if (maxReadTs > fb.lastSentReadTs) fb.lastSentReadTs = maxReadTs;
+if (maxDelTs > fb.lastSentDeliveredTs) fb.lastSentDeliveredTs = maxDelTs;
+} else {
+const rr = await fbRestPatchRoomFields(roomPatch);
+if (rr.ok) {
+if (maxReadTs > fb.lastSentReadTs) fb.lastSentReadTs = maxReadTs;
+if (maxDelTs > fb.lastSentDeliveredTs) fb.lastSentDeliveredTs = maxDelTs;
+} else if (rr.status === 403) {
+fb.roomWatermarkBlocked = true;
+}
+}
+}
+await Promise.all(batch.map(async ([id, info]) => {
+const curAcked = fb.ackedStatusMap.get(id);
+if (curAcked && (STATUS_RANK[curAcked] || 0) >= (STATUS_RANK[info.st] || 0)) {
+fb.pendingStatusAcks.delete(id); return;
+}
+const sdkRes = await withTimeout(fbUpdateMessageFields(id, { status: info.st }), 850);
+let ok = sdkRes === true;
+if (!ok) ok = await fbRestPatchMessageStatus(id, info.st);
+if (ok) {
+fb.ackedStatusMap.set(id, maxStatus(curAcked, info.st));
+const latest = fb.pendingStatusAcks.get(id);
+if (latest && (STATUS_RANK[latest.st] || 0) <= (STATUS_RANK[info.st] || 0)) {
+fb.pendingStatusAcks.delete(id);
+}
+setAckDiag(`✓ ${info.st} (${formatShortTime(Date.now())})`);
+} else {
+failedAny = true;
+}
+}));
+} catch (_) {
+failedAny = true;
+} finally {
+fb.ackFlushing = false;
+if (fb.pendingStatusAcks.size > 0 && fb.live) {
+clearTimeout(fb.ackRetryTimer);
+fb.ackRetryTimer = setTimeout(() => {
+fb.ackRetryTimer = null;
+if (fb.live && !document.hidden) flushStatusAcks();
+}, failedAny ? 2400 : 180);
+}
+}
+}
 async function fbHardReconnect(reason = 'manual') {
 if (!fb.live || fb.reconnecting) return;
 const now = Date.now();
-if (reason !== 'online' && reason !== 'send_fail' && (now - fb.lastReconnectTs < 3500)) return;
+const needResub = !fb.unsubs.length || reason === 'online' || reason === 'send_fail' || reason === 'stale_stream' || (fb.lastSnapTs > 0 && (now - fb.lastSnapTs > 25000));
+if (!needResub && reason !== 'resume' && (now - fb.lastReconnectTs < 2500)) return;
 fb.reconnecting = true; fb.lastReconnectTs = now;
 try {
 const ok = await ensureFirebaseModules();
 if (!ok) return;
-subscribeToRoom(fb.roomCode);
+if (needResub) subscribeToRoom(fb.roomCode);
 await forceCatchUpSync();
+if (fb.pendingStatusAcks.size > 0) flushStatusAcks();
 } catch (_) {
 } finally {
 fb.reconnecting = false;
@@ -6072,6 +6297,7 @@ async function processMessageDocs(docs) {
 docs.sort((a, b) => (a.ts || 0) - (b.ts || 0));
 const tNow = Date.now(), prevLen = state.messages.length;
 const prevIds = new Set(state.messages.map((m) => m.id));
+const { deliveredTs: pDeliveredTs, readTs: pReadTs } = getPartnerStatusWatermarks(fb.roomData);
 const next = []; let hasNew = false;
 for (const d of docs) {
 if (d.expiresAt && tNow >= d.expiresAt) { fbDeleteExpiredWhisper(d.id); continue; }
@@ -6092,7 +6318,18 @@ const pair = (dec.type === 'tot' && d.totPairIdx !== undefined) ? TOT_PAIRS[Numb
 next.push({
 id: d.id, sender: isMe ? 'me' : 'them', senderId: d.senderId,
 isDora, isDoraCmd: !!d.isDoraCmd, doraProcessed: !!d.doraProcessed,
-ts: d.ts || tNow, status: d.status || 'sent', reactions: d.reactions || {},
+ts: d.ts || tNow, status: (() => {
+let st = d.status || 'sent';
+if (isMe) {
+const mts = Number(d.ts || tNow);
+if (pReadTs > 0 && mts <= pReadTs) st = maxStatus(st, 'seen');
+else if (pDeliveredTs > 0 && mts <= pDeliveredTs) st = maxStatus(st, 'delivered');
+} else if (!isDora && dec.type !== 'call_log') {
+if (state.unlocked && !document.hidden) st = maxStatus(st, 'seen');
+else st = maxStatus(st, 'delivered');
+}
+return st;
+})(), reactions: d.reactions || {},
 whisper: !!d.whisper, expiresAt: d.expiresAt || null,
 edited: !!d.edited, editedAt: d.editedAt || null,
 replyToId: dec.replyToId || null, type: dec.type || 'text', text: dec.text || '',
@@ -6118,8 +6355,15 @@ totVotes: d.totVotes || {}, totRoundSeq: d.totRoundSeq || 1,
 freshIn: !isMe && isNew && prevLen > 0
 });
 if (!isMe && !isDora && dec.type !== 'call_log') {
-if (state.unlocked && !document.hidden && d.status !== 'seen') fbUpdateMessageFields(d.id, { status: 'seen' });
-else if (d.status === 'sent') fbUpdateMessageFields(d.id, { status: 'delivered' });
+const serverSt = d.status || 'sent';
+if (serverSt === 'seen') {
+fb.ackedStatusMap.set(d.id, 'seen');
+fb.pendingStatusAcks.delete(d.id);
+} else if (serverSt === 'delivered') {
+fb.ackedStatusMap.set(d.id, maxStatus(fb.ackedStatusMap.get(d.id), 'delivered'));
+}
+if (state.unlocked && !document.hidden && serverSt !== 'seen') queueMsgStatusAck(d.id, d.ts || tNow, 'seen');
+else if (serverSt === 'sent') queueMsgStatusAck(d.id, d.ts || tNow, 'delivered');
 if (isNew) hasNew = true;
 if (isNew && callActiveFlag && dec.type === 'text' && dec.text) appendCallMiniMsg({ id: d.id, sender: 'them', text: dec.text, whisper: !!d.whisper }, true);
 } else if (isDora && isNew) hasNew = true;
@@ -6145,7 +6389,8 @@ if (nw && nw.sender === 'them' && nw.text && !nw.isDora) checkGreetingRitual(nw.
 }
 /* Block #8 — Sync Native Auth When Visible */
 async function forceCatchUpSync() {
-if (!fb.live || !fb.db || !fb.mod) return;
+if (!fb.live || !fb.db || !fb.mod || fb.catchUpBusy) return;
+fb.catchUpBusy = true;
 try {
 const { doc, getDoc, collection, getDocs } = fb.mod;
 const [rs, ms] = await Promise.all([
@@ -6158,10 +6403,11 @@ const docs = []; ms.forEach((d) => docs.push({ id: d.id, ...d.data() }));
 await processMessageDocs(docs);
 if (state.unlocked && !document.hidden) {
 fbSetPresence(true);
-markUnreadIncomingAsSeen();
 }
+if (fb.pendingStatusAcks.size > 0) flushStatusAcks();
 if (!document.hidden && hasDoriNative()) syncNativeAuthSession(false);
 } catch (_) {}
+finally { fb.catchUpBusy = false; }
 }
 function scheduleListenerReattach() {
 clearTimeout(fb.reattachTimer);
@@ -6177,6 +6423,7 @@ if (!snap.exists()) return;
 const d = snap.data();
 fb.roomData = d;
 ensureOwnFcmTokenInRoom(false);
+applyRoomWatermarksToMessages(d);
 refreshCloudUI();
 if (d.pinnedId !== undefined && d.pinnedId !== state.pinnedId) { state.pinnedId = d.pinnedId; safeSaveStorage(); if (!isChatScrolling) renderMessages(); else pendingScrollRender = true; }
 if (d.diaryEnc && d.diaryIv) {
@@ -6248,13 +6495,17 @@ try { const { doc, updateDoc } = fb.mod; await updateDoc(doc(fb.db, 'dori_rooms'
 catch (_) { return false; }
 }
 async function fbDeleteExpiredWhisper(id) { if (!fb.live) return; try { const { doc, deleteDoc } = fb.mod; await deleteDoc(doc(fb.db, 'dori_rooms', fb.roomCode, 'messages', id)); } catch (_) {} }
-async function fbUpdateRoomFields(f) { if (!fb.live) return; try { const { doc, updateDoc } = fb.mod; await updateDoc(doc(fb.db, 'dori_rooms', fb.roomCode), { ...f, updatedAt: Date.now() }); } catch (_) {} }
+async function fbUpdateRoomFields(f) { if (!fb.live) return false; try { const { doc, updateDoc } = fb.mod; await updateDoc(doc(fb.db, 'dori_rooms', fb.roomCode), { ...f, updatedAt: Date.now() }); return true; } catch (_) { return false; } }
 async function fbSyncDiary() { if (!fb.live) return; try { const e = await encryptPayload(state.diary); await fbUpdateRoomFields({ diaryEnc: e.ciphertext, diaryIv: e.iv }); } catch (_) {} }
 function fbSetTyping(on) {
 if (!fb.live) return; const t = Date.now(); if (on && t - fb.lastTypingSent < 1800) return;
 fb.lastTypingSent = on ? t : 0; clearTimeout(fb.typingTimer);
-fbUpdateRoomFields({ [`typing.${fb.uid}`]: on ? t : 0 });
-if (on) fb.typingTimer = setTimeout(() => fbUpdateRoomFields({ [`typing.${fb.uid}`]: 0 }), 3500);
+const patch = { [`typing.${fb.uid}`]: on ? t : 0 };
+withTimeout(fbUpdateRoomFields(patch), 800).then((r) => { if (r !== true) fbRestPatchRoomFields(patch); });
+if (on) fb.typingTimer = setTimeout(() => {
+const z = { [`typing.${fb.uid}`]: 0 };
+withTimeout(fbUpdateRoomFields(z), 800).then((r) => { if (r !== true) fbRestPatchRoomFields(z); });
+}, 3500);
 }
 async function fbSendSignal(type, payload) { if (!fb.live) return; try { const { collection, addDoc } = fb.mod; await addDoc(collection(fb.db, 'dori_rooms', fb.roomCode, 'signals'), { senderId: fb.uid, signalType: type, payload, ts: Date.now() }); } catch (_) {} }
 async function handleIncomingSignal(sig) {
@@ -6314,11 +6565,12 @@ document.addEventListener('visibilitychange', () => {
 if (document.hidden) {
 if (fb.live) {
 fbSetPresence(false);
-if (hasDoriNative()) syncNativeAuthSession(true);
+if (hasDoriNative()) syncNativeAuthSession(true, true);
 }
 } else if (fb.live) {
+if (state.unlocked) markUnreadIncomingAsSeen();
 fbHardReconnect('resume');
-if (hasDoriNative()) syncNativeAuthSession(false);
+if (hasDoriNative()) syncNativeAuthSession(false, false);
 }
 });
 window.addEventListener('pageshow', () => { if (fb.live && !document.hidden) fbHardReconnect('pageshow'); });
@@ -6330,6 +6582,7 @@ fbHardReconnect('online');
 });
 window.addEventListener('focus', () => {
 if (fb.live && !document.hidden) {
+if (state.unlocked) markUnreadIncomingAsSeen();
 if (Date.now() - fb.lastSnapTs > 25000) fbHardReconnect('focus');
 else { forceCatchUpSync(); if (state.unlocked) fbSetPresence(true); }
 }
@@ -6337,7 +6590,7 @@ else { forceCatchUpSync(); if (state.unlocked) fbSetPresence(true); }
 window.addEventListener('pagehide', () => {
 if (fb.live) {
 fbSetPresence(false);
-if (hasDoriNative()) syncNativeAuthSession(true);
+if (hasDoriNative()) syncNativeAuthSession(true, true);
 }
 });
 window.addEventListener('beforeunload', () => { if (fb.live) fbSetPresence(false); });
