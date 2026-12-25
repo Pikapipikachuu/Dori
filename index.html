@@ -4313,15 +4313,18 @@
               presence: { [fb.uid]: state.unlocked ? Date.now() : 0 },
               createdAt: Date.now(), updatedAt: Date.now()
             });
-          } else {
+                    } else {
             const d = snap.data(), mem = Array.isArray(d.members) ? d.members : [];
-            if (!mem.includes(fb.uid) && mem.length >= 2) {
-              if (!silent) showAppToast('Sync limit reached (2/2) 🔒');
-              document.getElementById('hdr-live-dot').className = 'hdr-live-dot';
-              return false;
+            const pres = (d.presence && typeof d.presence === 'object') ? d.presence : {};
+            const nowT = Date.now();
+            let nextMem = mem.filter((u) => u === fb.uid || (Number(pres[u] || 0) > 0 && (nowT - Number(pres[u]) < 180000)));
+            if (!nextMem.includes(fb.uid)) {
+              if (nextMem.length >= 2) nextMem = [nextMem[nextMem.length - 1], fb.uid];
+              else nextMem = [...nextMem, fb.uid];
             }
-            if (!mem.includes(fb.uid)) await updateDoc(ref, { members: [...mem, fb.uid], updatedAt: Date.now() });
+            await updateDoc(ref, { members: nextMem, updatedAt: nowT });
           }
+
           fb.live = true;
           fb.lastSnapTs = Date.now();
           saveCloudSession({ word: SHARED_MAGIC_WORD, roomId: SHARED_ROOM_ID });
