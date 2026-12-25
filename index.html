@@ -3403,17 +3403,18 @@
         if (state.whisperMode && isDoraCmd) showAppToast('@dora order safe rakha hai (Whisper skipped) ✦');
         clearContext(); if (fb.live) fbSetTyping(false); state.messages.push(msg); renderMessages(); scrollToBottom(true);
         if (fly) { msg.awaitingPlane = false; launchPlaneForMsg(id); } if (payload.text) checkGreetingRitual(payload.text);
-        if (fb.live) {
-                  if (fb.live) {
+                if (fb.live) {
           fbSendMessage(msg).then(() => {
             try { if (!noW) triggerPartnerPush('dori_msg', msg.id); } catch (_) {}
             if (isDoraCmd) showAppToast(isDoraOnlineNow() ? 'Order sent to Dora ✨' : 'Sent — Dora app me Bridge ON karo 🔌');
-          }).catch(() => {
-            showAppToast('Send failed — reconnecting… ⚠️');
+          }).catch((err) => {
+            const code = (err && (err.code || err.message)) ? String(err.code || err.message).slice(0, 32) : 'net';
+            showAppToast(`Send failed (${code}) — reconnecting… ⚠️`);
             fbHardReconnect('send_fail');
           });
           return msg;
         }
+
 
         if (isDoraCmd) { setTimeout(() => { state.messages.push({ id: 'dora-' + Date.now(), sender: 'them', isDora: true, text: 'Pehle Notes Sync connect karo aur Dora app mein Dori Bridge ON karo ✦', ts: Date.now(), status: 'seen', reactions: {}, freshIn: true }); renderMessages(); scrollToBottom(false); }, 700); return msg; }
         if (noW || payload.skipPlane) return msg;
@@ -4051,26 +4052,38 @@
         } catch (_) {}
       }
 
-      async function triggerPartnerPush(kind, msgId) {
+            async function triggerPartnerPush(kind, msgId) {
         try {
           if (!fb.live || !state.pushWorkerUrl || !state.pushSecret) return;
+          const workerBase = String(state.pushWorkerUrl || '').trim().replace(/\/+$/, '').replace(/\/push$/i, '');
+          if (!workerBase) return;
           const tokensMap = (fb.roomData && fb.roomData.fcmTokens) ? fb.roomData.fcmTokens : {};
-          const partnerTokens = Object.entries(tokensMap)
-            .filter(([uid, tok]) => uid !== fb.uid && typeof tok === 'string' && tok.length > 20)
+          const activeMembers = Array.isArray(fb.roomData?.members) ? fb.roomData.members : [];
+          let partnerTokens = Object.entries(tokensMap)
+            .filter(([uid, tok]) => uid !== fb.uid && typeof tok === 'string' && tok.length > 20 && (!activeMembers.length || activeMembers.includes(uid)))
             .map(([, tok]) => tok);
-          if (!partnerTokens.length) return;
-          for (const token of partnerTokens) {
-            fetch(`${state.pushWorkerUrl}/push`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'X-Dori-Secret': state.pushSecret },
-              body: JSON.stringify({
-                token, type: kind, roomId: fb.roomCode, msgId: String(msgId || ''),
-                senderUid: fb.uid, stealthNotif: state.stealthNotif ? '1' : '0'
-              })
-            }).catch(() => {});
+          if (!partnerTokens.length) {
+            partnerTokens = Object.entries(tokensMap)
+              .filter(([uid, tok]) => uid !== fb.uid && typeof tok === 'string' && tok.length > 20)
+              .map(([, tok]) => tok);
           }
+          if (!partnerTokens.length) return;
+          fetch(workerBase, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Dori-Secret': state.pushSecret },
+            body: JSON.stringify({
+              tokens: partnerTokens,
+              kind: String(kind || 'dori_msg'),
+              roomId: fb.roomCode,
+              msgId: String(msgId || ''),
+              senderUid: fb.uid,
+              preview: state.stealthNotif ? 'New note' : (kind === 'dori_call' ? 'Incoming audio call' : 'New message'),
+              stealthNotif: state.stealthNotif ? '1' : '0'
+            })
+          }).catch(() => {});
         } catch (_) {}
       }
+
 
       window.__doriHandleBack = function () {
         const openModals = Array.from(document.querySelectorAll('.modal-backdrop.open'));
@@ -4316,16 +4329,19 @@
               createdAt: Date.now(), updatedAt: Date.now()
             });
                     } else {
-            const d = snap.data(), mem = Array.isArray(d.members) ? d.members : [];
+                        const d = snap.data(), mem = Array.isArray(d.members) ? d.members : [];
             const pres = (d.presence && typeof d.presence === 'object') ? d.presence : {};
             const nowT = Date.now();
-            let nextMem = mem.filter((u) => u === fb.uid || (Number(pres[u] || 0) > 0 && (nowT - Number(pres[u]) < 180000)));
-            if (!nextMem.includes(fb.uid)) {
-              if (nextMem.length >= 2) nextMem = [nextMem[nextMem.length - 1], fb.uid];
-              else nextMem = [...nextMem, fb.uid];
+            if (!mem.includes(fb.uid)) {
+              let nextMem = mem;
+              if (nextMem.length >= 2) {
+                nextMem = nextMem.filter((u) => Number(pres[u] || 0) > 0 && (nowT - Number(pres[u]) < 180000));
+                if (nextMem.length >= 2) nextMem = [nextMem[nextMem.length - 1]];
+              }
+              nextMem = [...nextMem, fb.uid];
+              await updateDoc(ref, { members: nextMem, updatedAt: nowT });
             }
-            await updateDoc(ref, { members: nextMem, updatedAt: nowT });
-          }
+
 
           fb.live = true;
           fb.lastSnapTs = Date.now();
@@ -4573,49 +4589,81 @@
       }
 
       async function fbSendMessage(msg) {
-        const { doc, setDoc } = fb.mod;
-        const body = {
-          type: msg.type || 'text', text: msg.text || '', mediaUrl: msg.mediaUrl || null,
-          duration: msg.duration || null, fileName: msg.fileName || null, fileSize: msg.fileSize || 0,
-          replyToId: msg.replyToId || null, caption: msg.caption || '', isDora: !!msg.isDora,
-          shareKind: msg.shareKind || null
-        };
-        if (msg.type === 'poll') {
-          body.question = msg.question || '';
-          body.options = Array.isArray(msg.options) ? msg.options : [];
-          body.multiple = !!msg.multiple; body.isQuiz = !!msg.isQuiz;
-          body.correctIndex = (typeof msg.correctIndex === 'number') ? msg.correctIndex : null;
-          body.explanation = msg.explanation || '';
-        }
-        if (msg.type === 'tot') body.totPairIdx = Number(msg.totPairIdx || 0);
+  const { doc, setDoc } = fb.mod;
+  const body = {
+    type: msg.type || 'text',
+    text: msg.text || '',
+    mediaUrl: msg.mediaUrl || null,
+    duration: msg.duration || null,
+    fileName: msg.fileName || null,
+    fileSize: msg.fileSize || 0,
+    replyToId: msg.replyToId || null,
+    caption: msg.caption || '',
+    isDora: !!msg.isDora,
+    shareKind: msg.shareKind || null
+  };
+  if (msg.type === 'poll') {
+    body.question = msg.question || '';
+    body.options = Array.isArray(msg.options) ? msg.options : [];
+    body.multiple = !!msg.multiple;
+    body.isQuiz = !!msg.isQuiz;
+    body.correctIndex = (typeof msg.correctIndex === 'number') ? msg.correctIndex : null;
+    body.explanation = msg.explanation || '';
+  }
+  if (msg.type === 'tot') body.totPairIdx = Number(msg.totPairIdx || 0);
 
-        const enc = await encryptPayload(body);
-        const docData = {
-          senderId: fb.uid, ts: msg.ts, status: 'sent', reactions: msg.reactions || {},
-          whisper: !!msg.whisper, expiresAt: msg.expiresAt || null, edited: false, editedAt: null,
-          ciphertext: enc.ciphertext, iv: enc.iv
-        };
-        if (msg.type === 'poll') docData.votes = msg.votes || {};
-        if (msg.type === 'live_share') { docData.liveActive = !!msg.liveActive; docData.shareKind = msg.shareKind || 'camera'; docData.durationSec = Number(msg.durationSec || 0); }
-        if (msg.type === 'ttt') {
-          docData.tttCells = msg.tttCells || {}; docData.tttTurn = msg.tttTurn || 'X';
-          docData.tttSides = msg.tttSides || {}; docData.tttNames = msg.tttNames || {};
-          docData.tttScores = msg.tttScores || { chhote: 0, chhotii: 0, draw: 0 };
-          docData.tttRound = msg.tttRound || 1; docData.tttLastWinner = msg.tttLastWinner || null; docData.tttWinLine = msg.tttWinLine || [];
-        }
-        if (msg.type === 'tod') {
-          docData.todStarter = msg.todStarter || null; docData.todStarterUid = msg.todStarterUid || null;
-          docData.todMode = msg.todMode || null; docData.todUsed = msg.todUsed || [];
-          docData.todChangeVotes = msg.todChangeVotes || {}; docData.todFlipSeq = Number(msg.todFlipSeq || 0);
-        }
-        if (msg.type === 'tot') {
-          docData.totPairIdx = Number(msg.totPairIdx || 0);
-          docData.totVotes = msg.totVotes || {};
-          docData.totRoundSeq = Number(msg.totRoundSeq || 1);
-        }
-        if (msg.isDoraCmd) { docData.isDoraCmd = true; docData.doraProcessed = false; docData.doraSenderName = getVoterLabel(); }
-        await setDoc(doc(fb.db, 'dori_rooms', fb.roomCode, 'messages', msg.id), docData);
-      }
+  const enc = await encryptPayload(body);
+  const docData = {
+    senderId: fb.uid,
+    ts: msg.ts || Date.now(),
+    status: 'sent',
+    reactions: msg.reactions || {},
+    whisper: !!msg.whisper,
+    expiresAt: msg.expiresAt || null,
+    edited: false,
+    editedAt: null,
+    ciphertext: enc.ciphertext,
+    iv: enc.iv
+  };
+  if (msg.type === 'poll') docData.votes = msg.votes || {};
+  if (msg.type === 'live_share') {
+    docData.liveActive = !!msg.liveActive;
+    docData.shareKind = msg.shareKind || 'camera';
+    docData.durationSec = Number(msg.durationSec || 0);
+  }
+  if (msg.type === 'ttt') {
+    docData.tttCells = msg.tttCells || {};
+    docData.tttTurn = msg.tttTurn || 'X';
+    docData.tttSides = msg.tttSides || {};
+    docData.tttNames = msg.tttNames || {};
+    docData.tttScores = msg.tttScores || { chhote: 0, chhotii: 0, draw: 0 };
+    docData.tttRound = msg.tttRound || 1;
+    docData.tttLastWinner = msg.tttLastWinner || null;
+    docData.tttWinLine = msg.tttWinLine || [];
+  }
+  if (msg.type === 'tod') {
+    docData.todStarter = msg.todStarter || null;
+    docData.todStarterUid = msg.todStarterUid || null;
+    docData.todMode = msg.todMode || null;
+    docData.todUsed = msg.todUsed || [];
+    docData.todChangeVotes = msg.todChangeVotes || {};
+    docData.todFlipSeq = Number(msg.todFlipSeq || 0);
+  }
+  if (msg.type === 'tot') {
+    docData.totPairIdx = Number(msg.totPairIdx || 0);
+    docData.totVotes = msg.totVotes || {};
+    docData.totRoundSeq = Number(msg.totRoundSeq || 1);
+  }
+  if (msg.isDoraCmd) {
+    docData.isDoraCmd = true;
+    docData.doraProcessed = false;
+    docData.doraSenderName = (typeof getVoterLabel === 'function') ? getVoterLabel() : (fb.uid || '');
+  }
+
+  const roomId = fb.roomCode || fb.roomId || 'DORI-CHHOTE-SHARED';
+  await setDoc(doc(fb.db, 'dori_rooms', roomId, 'messages', String(msg.id)), docData);
+}
+
 
       async function fbEditMessage(msg) {
         const { doc, updateDoc } = fb.mod;
@@ -4749,7 +4797,20 @@
       document.getElementById('dm-cloud').addEventListener('click', () => { refreshCloudUI(); openModal('cloud-modal'); });
       document.getElementById('cloud-connect-btn').addEventListener('click', () => fbEnterRoom(document.getElementById('cloud-word-input').value, false));
       document.getElementById('cloud-word-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fbEnterRoom(e.target.value, false); } });
-      document.getElementById('cloud-disconnect-btn').addEventListener('click', () => { fbSetPresence(false); fbCleanup(); saveCloudSession(null); showAppToast('Switched to Local Mode'); });
+            document.getElementById('cloud-disconnect-btn').addEventListener('click', async () => {
+        if (fb.live && fb.db && fb.mod && fb.uid) {
+          try {
+            const { doc, updateDoc, arrayRemove } = fb.mod;
+            const patch = { [`presence.${fb.uid}`]: 0, updatedAt: Date.now() };
+            if (typeof arrayRemove === 'function') patch.members = arrayRemove(fb.uid);
+            await updateDoc(doc(fb.db, 'dori_rooms', fb.roomCode), patch);
+          } catch (_) {}
+        }
+        fbCleanup();
+        saveCloudSession(null);
+        showAppToast('Switched to Local Mode');
+      });
+
       document.getElementById('cloud-save-cfg-btn').addEventListener('click', () => {
         try {
           const p = JSON.parse(document.getElementById('cloud-cfg-textarea').value.trim());
