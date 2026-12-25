@@ -16,12 +16,12 @@ for (const name of [
   fs.copyFileSync(path.join('native', name), path.join(javaDest, name));
 }
 
-// 1. Stealth app name -> "Bio Notes"
+// 1. App name -> "Dori"
 const stringsPath = 'android/app/src/main/res/values/strings.xml';
 if (fs.existsSync(stringsPath)) {
   let s = fs.readFileSync(stringsPath, 'utf8');
-  s = s.replace(/<string name="app_name">.*?<\/string>/, '<string name="app_name">Bio Notes</string>');
-  s = s.replace(/<string name="title_activity_main">.*?<\/string>/, '<string name="title_activity_main">Bio Notes</string>');
+  s = s.replace(/<string name="app_name">.*?<\/string>/, '<string name="app_name">Dori</string>');
+  s = s.replace(/<string name="title_activity_main">.*?<\/string>/, '<string name="title_activity_main">Dori</string>');
   fs.writeFileSync(stringsPath, s);
 }
 
@@ -158,4 +158,3 @@ if (hasGoogleServices && !appGradle.includes('com.google.gms.google-services')) 
 
 fs.writeFileSync(appGradlePath, appGradle);
 console.log('Native Capacitor patch complete. google-services.json:', hasGoogleServices);
-
