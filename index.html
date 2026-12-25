@@ -3229,6 +3229,8 @@
         state.unlocked = true;
         document.body.classList.add('chat-unlocked');
         notesScreen.classList.add('unlocked');
+        chatScreen.style.opacity = '';
+        chatScreen.style.pointerEvents = '';
         chatScreen.classList.add('active');
         const m = THEMES.find((t) => t.id === state.theme) || THEMES[0];
         const mt = document.getElementById('meta-theme-color'); if (mt) mt.setAttribute('content', m.meta || m.bg);
@@ -3246,6 +3248,10 @@
       function lockToNotes() {
         state.unlocked = false;
         document.body.classList.remove('chat-unlocked');
+        chatScreen.classList.remove('active');
+        chatScreen.style.opacity = '0';
+        chatScreen.style.pointerEvents = 'none';
+        notesScreen.classList.remove('unlocked');
         // Fixed bug: only stop & broadcast live_stop if WE are actively sharing!
         if (liveShareStream || liveShareMsgId) stopLiveShare(true);
         else document.getElementById('live-viewer-overlay').classList.remove('open');
@@ -6596,11 +6602,7 @@ localStorage.setItem(OVERRIDE_CFG_KEY, JSON.stringify(p)); fb.ready = false; ref
           }
         } else {
           lockToNotes();
-          if (window.__doriPendingNoteId) {
-            const nid = window.__doriPendingNoteId;
-            window.__doriPendingNoteId = null;
-            openBioNoteFromNotif(nid);
-          }
+
           if (fb.live) {
             fbHardReconnect('resume');
             if (hasDoriNative()) syncNativeAuthSession(false, false);
@@ -6628,10 +6630,7 @@ else { forceCatchUpSync(); if (state.unlocked) fbSetPresence(true); }
 }
 });
       window.addEventListener('pagehide', () => {
-        state.unlocked = false;
-        document.body.classList.remove('chat-unlocked');
-        notesScreen.classList.remove('unlocked');
-        chatScreen.classList.remove('active');
+        lockToNotes();
         if (fb.live) {
           fbSetPresence(false);
           if (hasDoriNative()) syncNativeAuthSession(true, true);
@@ -6681,11 +6680,13 @@ const ps = readCloudSession();
 if (ps && ps.word === SHARED_MAGIC_WORD && getEffectiveFirebaseConfig()) {
 fbEnterRoom(SHARED_MAGIC_WORD, true);
 }
-if (window.__doriPendingNoteId) {
-const nid = window.__doriPendingNoteId;
-window.__doriPendingNoteId = null;
-openBioNoteFromNotif(nid);
-}
+        lockToNotes();
+        if (window.__doriPendingNoteId) {
+          const nid = window.__doriPendingNoteId;
+          window.__doriPendingNoteId = null;
+          openBioNoteFromNotif(nid);
+        }
+
 });
 })();
 </script>
