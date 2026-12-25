@@ -3404,8 +3404,9 @@
         clearContext(); if (fb.live) fbSetTyping(false); state.messages.push(msg); renderMessages(); scrollToBottom(true);
         if (fly) { msg.awaitingPlane = false; launchPlaneForMsg(id); } if (payload.text) checkGreetingRitual(payload.text);
         if (fb.live) {
+                  if (fb.live) {
           fbSendMessage(msg).then(() => {
-            if (!isNoWhisperType) triggerPartnerPush('dori_msg', msg.id);
+            try { if (!noW) triggerPartnerPush('dori_msg', msg.id); } catch (_) {}
             if (isDoraCmd) showAppToast(isDoraOnlineNow() ? 'Order sent to Dora ✨' : 'Sent — Dora app me Bridge ON karo 🔌');
           }).catch(() => {
             showAppToast('Send failed — reconnecting… ⚠️');
@@ -3413,6 +3414,7 @@
           });
           return msg;
         }
+
         if (isDoraCmd) { setTimeout(() => { state.messages.push({ id: 'dora-' + Date.now(), sender: 'them', isDora: true, text: 'Pehle Notes Sync connect karo aur Dora app mein Dori Bridge ON karo ✦', ts: Date.now(), status: 'seen', reactions: {}, freshIn: true }); renderMessages(); scrollToBottom(false); }, 700); return msg; }
         if (noW || payload.skipPlane) return msg;
         setTimeout(() => { msg.status = 'delivered'; updateTickDOM(id, 'delivered'); }, 850);
