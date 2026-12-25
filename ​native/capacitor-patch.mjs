@@ -158,3 +158,4 @@ if (hasGoogleServices && !appGradle.includes('com.google.gms.google-services')) 
 
 fs.writeFileSync(appGradlePath, appGradle);
 console.log('Native Capacitor patch complete. google-services.json:', hasGoogleServices);
+
