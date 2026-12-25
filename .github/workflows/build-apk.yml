@@ -137,4 +137,3 @@ jobs:
           name: bio-notes-apk
           path: android/app/build/outputs/apk/**/*.apk
           retention-days: 30
-
