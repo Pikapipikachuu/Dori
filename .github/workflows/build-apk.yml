@@ -115,8 +115,24 @@ jobs:
         env:
           HAS_KEYSTORE: ${{ steps.ks.outputs.has_keystore }}
         run: |
-          ls -la
-          ls -la native || true
+          if [ ! -f native/capacitor-patch.mjs ]; then
+            PATCH_FILE=$(find . -maxdepth 2 -not -path './node_modules/*' -not -path './android/*' -not -path './.git/*' -not -path './www/*' -name '*capacitor-patch*' | head -n 1)
+            echo "Found patch file: [$PATCH_FILE]"
+            if [ -z "$PATCH_FILE" ]; then
+              echo "ERROR: capacitor-patch.mjs not found anywhere in repo"
+              exit 1
+            fi
+            SRC_DIR=$(dirname "$PATCH_FILE")
+            if [ "$SRC_DIR" != "./native" ] && [ "$SRC_DIR" != "native" ] && [ "$SRC_DIR" != "." ]; then
+              rm -rf _dori_native_tmp
+              mv "$SRC_DIR" _dori_native_tmp
+              mv _dori_native_tmp native
+            fi
+            if [ ! -f native/capacitor-patch.mjs ]; then
+              mv "native/$(basename "$PATCH_FILE")" native/capacitor-patch.mjs
+            fi
+          fi
+          ls -la native
           node native/capacitor-patch.mjs
 
       - name: Sync Capacitor Android
