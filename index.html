@@ -6584,26 +6584,30 @@ localStorage.setItem(OVERRIDE_CFG_KEY, JSON.stringify(p)); fb.ready = false; ref
 } catch (_) { showAppToast('Valid JSON paste karo ⚠️'); }
 });
 /* Block #10 — Lifecycle Listeners (Force Native Auth Sync Before Background!) */
-document.addEventListener('visibilitychange', () => {
-if (document.hidden) {
-if (fb.live) {
-fbSetPresence(false);
-if (hasDoriNative()) syncNativeAuthSession(true, true);
-}
-} else {
-if (window.__doriPendingNoteId) {
-const nid = window.__doriPendingNoteId;
-window.__doriPendingNoteId = null;
-openBioNoteFromNotif(nid);
-} else if (state.unlocked) {
-lockToNotes();
-}
-if (fb.live) {
-fbHardReconnect('resume');
-if (hasDoriNative()) syncNativeAuthSession(false, false);
-}
-}
-});
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+          state.unlocked = false;
+          document.body.classList.remove('chat-unlocked');
+          notesScreen.classList.remove('unlocked');
+          chatScreen.classList.remove('active');
+          if (fb.live) {
+            fbSetPresence(false);
+            if (hasDoriNative()) syncNativeAuthSession(true, true);
+          }
+        } else {
+          lockToNotes();
+          if (window.__doriPendingNoteId) {
+            const nid = window.__doriPendingNoteId;
+            window.__doriPendingNoteId = null;
+            openBioNoteFromNotif(nid);
+          }
+          if (fb.live) {
+            fbHardReconnect('resume');
+            if (hasDoriNative()) syncNativeAuthSession(false, false);
+          }
+        }
+      });
+
 window.addEventListener('pageshow', () => { if (fb.live && !document.hidden) fbHardReconnect('pageshow'); });
 window.addEventListener('online', () => {
 if (fb.live) {
@@ -6623,12 +6627,17 @@ if (Date.now() - fb.lastSnapTs > 25000) fbHardReconnect('focus');
 else { forceCatchUpSync(); if (state.unlocked) fbSetPresence(true); }
 }
 });
-window.addEventListener('pagehide', () => {
-if (fb.live) {
-fbSetPresence(false);
-if (hasDoriNative()) syncNativeAuthSession(true, true);
-}
-});
+      window.addEventListener('pagehide', () => {
+        state.unlocked = false;
+        document.body.classList.remove('chat-unlocked');
+        notesScreen.classList.remove('unlocked');
+        chatScreen.classList.remove('active');
+        if (fb.live) {
+          fbSetPresence(false);
+          if (hasDoriNative()) syncNativeAuthSession(true, true);
+        }
+      });
+
 window.addEventListener('beforeunload', () => { if (fb.live) fbSetPresence(false); });
 /* =====================================================================
 13. BOOTSTRAP ON LOAD (+ BLOCK #11 EARLY NATIVE FCM FETCH!)
