@@ -4338,12 +4338,13 @@
                 nextMem = nextMem.filter((u) => Number(pres[u] || 0) > 0 && (nowT - Number(pres[u]) < 180000));
                 if (nextMem.length >= 2) nextMem = [nextMem[nextMem.length - 1]];
               }
-              nextMem = [...nextMem, fb.uid];
+                            nextMem = [...nextMem, fb.uid];
               await updateDoc(ref, { members: nextMem, updatedAt: nowT });
             }
-
+          }
 
           fb.live = true;
+
           fb.lastSnapTs = Date.now();
           saveCloudSession({ word: SHARED_MAGIC_WORD, roomId: SHARED_ROOM_ID });
           subscribeToRoom(SHARED_ROOM_ID);
