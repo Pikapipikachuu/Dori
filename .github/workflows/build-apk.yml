@@ -1,0 +1,139 @@
+name: Build Bio Notes APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'native/**'
+      - '.github/workflows/build-apk.yml'
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    env:
+      DORI_WEB_URL: ${{ secrets.DORI_WEB_URL }}
+      GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Prepare web assets and Capacitor config
+        run: |
+          mkdir -p www
+          if [ -n "$DORI_WEB_URL" ]; then
+            echo '<!DOCTYPE html><html><body style="font-family:sans-serif;padding:24px;background:#f5f7f6;"><h3>Bio Notes</h3><p>Check internet connection and reopen.</p></body></html>' > www/index.html
+          else
+            cp index.html www/index.html
+            for f in manifest.json sw.js icon-192.png icon-512.png; do
+              if [ -f "$f" ]; then cp "$f" "www/$f"; fi
+            done
+          fi
+
+          node -e "
+            const fs = require('fs');
+            fs.writeFileSync('package.json', JSON.stringify({
+              name: 'bio-notes-app',
+              version: '1.0.0',
+              private: true,
+              dependencies: {
+                '@capacitor/core': '6.2.0',
+                '@capacitor/android': '6.2.0'
+              },
+              devDependencies: {
+                '@capacitor/cli': '6.2.0'
+              }
+            }, null, 2));
+
+            const webUrl = (process.env.DORI_WEB_URL || '').trim();
+            const cfg = {
+              appId: 'com.bionotes.shortnotes',
+              appName: 'Bio Notes',
+              webDir: 'www',
+              android: {
+                allowMixedContent: false,
+                captureInput: true
+              }
+            };
+            if (webUrl) {
+              cfg.server = {
+                url: webUrl,
+                cleartext: false
+              };
+            }
+            fs.writeFileSync('capacitor.config.json', JSON.stringify(cfg, null, 2));
+          "
+
+      - name: Install Capacitor 6 dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Add Android platform
+        run: npx cap add android
+
+      - name: Inject optional google-services.json
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            if echo "$GOOGLE_SERVICES_JSON" | grep -q '"project_info"'; then
+              printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+            else
+              echo "$GOOGLE_SERVICES_JSON" | base64 -d > android/app/google-services.json
+            fi
+            echo "google-services.json configured"
+          else
+            echo "GOOGLE_SERVICES_JSON not set — building without FCM plugin"
+          fi
+
+      - name: Inject optional release keystore
+        id: ks
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
+            echo "has_keystore=1" >> "$GITHUB_OUTPUT"
+            echo "Release keystore configured"
+          else
+            echo "has_keystore=0" >> "$GITHUB_OUTPUT"
+            echo "No keystore secrets — building debug APK"
+          fi
+
+      - name: Apply native Android patch (Java, Manifest, Icons, Gradle)
+        env:
+          HAS_KEYSTORE: ${{ steps.ks.outputs.has_keystore }}
+        run: node native/capacitor-patch.mjs
+
+      - name: Sync Capacitor Android
+        run: npx cap sync android
+
+      - name: Build APK
+        env:
+          HAS_KEYSTORE: ${{ steps.ks.outputs.has_keystore }}
+        run: |
+          cd android
+          chmod +x gradlew
+          if [ "$HAS_KEYSTORE" = "1" ]; then
+            ./gradlew assembleRelease --no-daemon
+          else
+            ./gradlew assembleDebug --no-daemon
+          fi
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bio-notes-apk
+          path: android/app/build/outputs/apk/**/*.apk
+          retention-days: 30
