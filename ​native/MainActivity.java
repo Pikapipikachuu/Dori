@@ -48,102 +48,7 @@ public class MainActivity extends BridgeActivity {
     private String pendingNotifNoteId = "";
 
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        registerPlugin(DoriNativePlugin.class);
-        super.onCreate(savedInstanceState);
-
-        try {
-            DoriNativePlugin.bridgeRef = new WeakReference<>(getBridge());
-        } catch (Exception ignored) {}
-
-        // Apply FLAG_SECURE privacy setting (blocks screenshots & Recents preview)
-        try {
-            SharedPreferences prefs = getSharedPreferences("dori_prefs", MODE_PRIVATE);
-            if (prefs.getBoolean("flag_secure", true)) {
-                getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-            }
-        } catch (Exception ignored) {}
-
-        // Configure WebView settings
-        WebView webView = getSafeWebView();
-        if (webView != null) {
-            try {
-                WebSettings ws = webView.getSettings();
-                ws.setMediaPlaybackRequiresUserGesture(false);
-                ws.setDomStorageEnabled(true);
-                ws.setJavaScriptEnabled(true);
-            } catch (Exception ignored) {}
-        }
-
-        // Attach native Bio Notes cover on top of the entire WebView
-        stealthCover = buildStealthBioNotesCover();
-        addContentView(
-            stealthCover,
-            new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        );
-
-        // If cold-started from a notification, cover immediately until Bio Notes locks in
-        Intent launchIntent = getIntent();
-        if (isNotifIntent(launchIntent)) {
-            pendingNotifNoteId = extractNoteId(launchIntent);
-            needsLockOnResume = true;
-            showStealthCover();
-        } else {
-            stealthCover.setVisibility(View.GONE);
-        }
-
-        // Intercept Android Back button: cover & lock BEFORE moving task to background
-        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
-            @Override
-            public void handleOnBackPressed() {
-                WebView wv = getSafeWebView();
-                if (wv != null) {
-                    wv.evaluateJavascript(
-                        "(function(){try{return (typeof window.__doriHandleBack==='function')?!!window.__doriHandleBack():false;}catch(e){return false;}})()",
-                        value -> {
-                            if (!"true".equals(value)) {
-                                hideToBackgroundStealth();
-                            }
-                        }
-                    );
-                } else {
-                    hideToBackgroundStealth();
-                }
-            }
-        });
-    }
-
-    @Override
-    protected void onUserLeaveHint() {
-        // Fires immediately when pressing Home or Recents (before Recents snapshot)
-        showStealthCover();
-        needsLockOnResume = true;
-        forceJsLockImmediate(null);
-        super.onUserLeaveHint();
-    }
-
-    @Override
-    protected void onNewIntent(Intent intent) {
-        // Cover FIRST — before super or WebView can display a single stale frame
-        setIntent(intent);
-        showStealthCover();
-        needsLockOnResume = true;
-        String nid = extractNoteId(intent);
-        if (!nid.isEmpty()) {
-            pendingNotifNoteId = nid;
-        }
-        forceJsLockImmediate(pendingNotifNoteId);
-        super.onNewIntent(intent);
-        if (isResumedState) {
-            enforceBioNotesLockAndReveal(pendingNotifNoteId, 0);
-        }
-    }
-
-    @Override
-    protected void onRestart() {
+    public void onRestart() {
         super.onRestart();
         if (needsLockOnResume) {
             showStealthCover();
@@ -151,7 +56,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
-    protected void onStart() {
+    public void onStart() {
         super.onStart();
         if (needsLockOnResume) {
             showStealthCover();
@@ -159,7 +64,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
-    protected void onResume() {
+    public void onResume() {
         super.onResume();
         isResumedState = true;
         boolean coverVisible = (stealthCover != null && stealthCover.getVisibility() == View.VISIBLE);
@@ -170,14 +75,14 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
-    protected void onPause() {
+    public void onPause() {
         isResumedState = false;
         cancelScheduledCallbacks();
         super.onPause();
     }
 
     @Override
-    protected void onStop() {
+    public void onStop() {
         // Guarantee native Bio Notes cover sits on top whenever app leaves foreground
         showStealthCover();
         needsLockOnResume = true;
@@ -186,7 +91,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
-    protected void onDestroy() {
+    public void onDestroy() {
         cancelScheduledCallbacks();
         mainHandler.removeCallbacksAndMessages(null);
         super.onDestroy();
@@ -328,8 +233,7 @@ public class MainActivity extends BridgeActivity {
 
     /**
      * Inline lock script executed directly inside WebView.
-     * Hides #chat-screen synchronously with zero transition even on older HTML,
-     * and preserves pending noteId for cold-start chapter highlight.
+     * Hides #chat-screen synchronously with zero transition even on older HTML.
      */
     private String buildLockJs(String noteId) {
         String safeId = (noteId == null) ? "" : noteId.replaceAll("[^a-zA-Z0-9_-]", "");
@@ -338,8 +242,6 @@ public class MainActivity extends BridgeActivity {
             + "var cs=document.getElementById('chat-screen');"
             + "var ns=document.getElementById('notes-screen');"
             + "var intro=document.getElementById('intro-screen');"
-            + "var nid='" + safeId + "'||(window.__doriPendingNoteId||'');"
-            + "if(nid){window.__doriPendingNoteId=nid;}"
             + "if(!ns||!cs){return 'not_ready';}"
             + "document.body.classList.remove('chat-unlocked');"
             + "if(intro){intro.style.transition='none';intro.classList.add('dismissed');}"
@@ -358,6 +260,7 @@ public class MainActivity extends BridgeActivity {
             + "try{if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();}catch(e){}"
             + "var ovs=document.querySelectorAll('.full-overlay,.modal-backdrop,#dots-menu,#attach-popover,#reaction-picker,#msg-actions-bar,#eye-shield-popover,#doodle-screen');"
             + "for(var i=0;i<ovs.length;i++){ovs[i].classList.remove('open');}"
+            + "var nid='" + safeId + "'||(window.__doriPendingNoteId||'');"
             + "if(typeof window.__doriForceLockNow==='function'){"
             + "  window.__doriForceLockNow(nid);"
             + "  if(nid)window.__doriPendingNoteId=null;"
