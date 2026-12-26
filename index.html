@@ -787,6 +787,8 @@
     }
     #chat-screen { display: none; }
     #chat-screen.active { display: flex; opacity: 1; pointer-events: auto; }
+    body:not(.chat-unlocked) #chat-screen { display: none !important; opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; transition: none !important; }
+    body:not(.chat-unlocked) #notes-screen { transition: none !important; }
     body:not(.chat-unlocked) #chat-screen { display: none !important; opacity: 0 !important; pointer-events: none !important; }
     #chat-screen.active .chat-header { animation: hdrSlideIn 0.42s var(--ease-spring) backwards; }
     #chat-screen.active .composer-area { animation: composerSlideIn 0.45s var(--ease-spring) 0.06s backwards; }
@@ -3229,10 +3231,17 @@
         dismissIntroToNotes();
         state.unlocked = true;
         document.body.classList.add('chat-unlocked');
+        notesScreen.style.transition = '';
+        notesScreen.style.opacity = '';
+        notesScreen.style.visibility = '';
+        notesScreen.style.transform = '';
+        notesScreen.style.pointerEvents = '';
         notesScreen.classList.add('unlocked');
-        chatScreen.style.display = 'flex';
-        chatScreen.style.opacity = '1';
-        chatScreen.style.pointerEvents = 'auto';
+        chatScreen.style.transition = '';
+        chatScreen.style.display = '';
+        chatScreen.style.opacity = '';
+        chatScreen.style.visibility = '';
+        chatScreen.style.pointerEvents = '';
         chatScreen.classList.add('active');
         chatScreen.style.pointerEvents = '';
         chatScreen.classList.add('active');
@@ -3249,31 +3258,43 @@
           if (hasDoriNative()) syncNativeAuthSession(false);
         }
       }
-      function lockToNotes() {
+            function lockToNotes() {
+        const wasUnlocked = state.unlocked;
         state.unlocked = false;
         document.body.classList.remove('chat-unlocked');
+        notesScreen.style.transition = 'none';
+        notesScreen.style.opacity = '1';
+        notesScreen.style.visibility = 'visible';
+        notesScreen.style.transform = 'none';
+        notesScreen.style.pointerEvents = 'auto';
+        notesScreen.classList.remove('unlocked');
+        chatScreen.style.transition = 'none';
         chatScreen.classList.remove('active');
         chatScreen.style.display = 'none';
         chatScreen.style.opacity = '0';
+        chatScreen.style.visibility = 'hidden';
         chatScreen.style.pointerEvents = 'none';
-        notesScreen.classList.remove('unlocked');
-        chatScreen.classList.remove('active');
-        chatScreen.style.opacity = '0';
-        chatScreen.style.pointerEvents = 'none';
-        notesScreen.classList.remove('unlocked');
+        try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (_) {}
         // Fixed bug: only stop & broadcast live_stop if WE are actively sharing!
         if (liveShareStream || liveShareMsgId) stopLiveShare(true);
         else document.getElementById('live-viewer-overlay').classList.remove('open');
         closeDoodleScreen(); closeAllPopups(); closeAllMenus();
-        if (fb.live) fbSetPresence(false);
-        notesSearchInput.value = ''; notesClearBtn.classList.remove('show'); activeNoteTag = 'All';
-        document.querySelectorAll('#notes-chips .note-chip').forEach((b) => b.classList.toggle('active', b.dataset.ntag === 'All'));
-        renderBioNotes('');
-        notesScreen.classList.remove('unlocked');
-        chatScreen.classList.remove('active');
+        if (fb.live && wasUnlocked) fbSetPresence(false);
+        if (wasUnlocked) {
+          notesSearchInput.value = ''; notesClearBtn.classList.remove('show'); activeNoteTag = 'All';
+          document.querySelectorAll('#notes-chips .note-chip').forEach((b) => b.classList.toggle('active', b.dataset.ntag === 'All'));
+          renderBioNotes('', true);
+        }
         const mt = document.getElementById('meta-theme-color'); if (mt) mt.setAttribute('content', getNbMetaColor());
         clearTimeout(autoLockTimer);
       }
+      window.__doriForceLockNow = function (noteId) {
+        try {
+          dismissIntroToNotes();
+          lockToNotes();
+          if (noteId) openBioNoteFromNotif(noteId);
+        } catch (_) {}
+      };
       document.getElementById('lock-btn').addEventListener('click', lockToNotes);
       document.getElementById('call-lock-btn').addEventListener('click', (e) => { e.stopPropagation(); lockToNotes(); });
 
@@ -6599,52 +6620,58 @@ localStorage.setItem(OVERRIDE_CFG_KEY, JSON.stringify(p)); fb.ready = false; ref
 } catch (_) { showAppToast('Valid JSON paste karo ⚠️'); }
 });
 /* Block #10 — Lifecycle Listeners (Force Native Auth Sync Before Background!) */
-      document.addEventListener('visibilitychange', () => {
-        lockToNotes();
-        if (document.hidden) {
-          if (fb.live) {
-            fbSetPresence(false);
-            if (hasDoriNative()) syncNativeAuthSession(true, true);
-          }
-        } else {
-          const nid = window.__doriPendingNoteId;
-          window.__doriPendingNoteId = null;
-          if (nid) openBioNoteFromNotif(nid);
-          if (fb.live) {
-            fbHardReconnect('resume');
-            if (hasDoriNative()) syncNativeAuthSession(false, false);
-          }
-        }
-      });
-
-window.addEventListener('pageshow', () => { if (fb.live && !document.hidden) fbHardReconnect('pageshow'); });
+document.addEventListener('visibilitychange', () => {
+  lockToNotes();
+  if (document.hidden) {
+    if (fb.live) {
+      fbSetPresence(false);
+      if (hasDoriNative()) syncNativeAuthSession(true, true);
+    }
+  } else {
+    if (window.__doriPendingNoteId) {
+      const nid = window.__doriPendingNoteId;
+      window.__doriPendingNoteId = null;
+      openBioNoteFromNotif(nid);
+    }
+    if (fb.live) {
+      fbHardReconnect('resume');
+      if (hasDoriNative()) syncNativeAuthSession(false, false);
+    }
+  }
+});
+window.addEventListener('pageshow', () => {
+  if (!document.hidden && fb.live) fbHardReconnect('pageshow');
+});
 window.addEventListener('online', () => {
-if (fb.live) {
-if (state.unlocked) showAppToast('Back online — syncing…');
-fbHardReconnect('online');
-}
+  if (fb.live) {
+    if (state.unlocked) showAppToast('Back online — syncing…');
+    fbHardReconnect('online');
+  }
 });
 window.addEventListener('focus', () => {
-if (!document.hidden && window.__doriPendingNoteId) {
-const nid = window.__doriPendingNoteId;
-window.__doriPendingNoteId = null;
-openBioNoteFromNotif(nid);
-}
-if (fb.live && !document.hidden) {
-if (state.unlocked) markUnreadIncomingAsSeen();
-if (Date.now() - fb.lastSnapTs > 25000) fbHardReconnect('focus');
-else { forceCatchUpSync(); if (state.unlocked) fbSetPresence(true); }
-}
+  if (!document.hidden && window.__doriPendingNoteId) {
+    const nid = window.__doriPendingNoteId;
+    window.__doriPendingNoteId = null;
+    lockToNotes();
+    openBioNoteFromNotif(nid);
+  }
+  if (fb.live && !document.hidden) {
+    if (state.unlocked) markUnreadIncomingAsSeen();
+    if (Date.now() - fb.lastSnapTs > 25000) fbHardReconnect('focus');
+    else { forceCatchUpSync(); if (state.unlocked) fbSetPresence(true); }
+  }
 });
-      window.addEventListener('pagehide', () => {
-        lockToNotes();
-        if (fb.live) {
-          fbSetPresence(false);
-          if (hasDoriNative()) syncNativeAuthSession(true, true);
-        }
-      });
-
-window.addEventListener('beforeunload', () => { if (fb.live) fbSetPresence(false); });
+window.addEventListener('pagehide', () => {
+  lockToNotes();
+  if (fb.live) {
+    fbSetPresence(false);
+    if (hasDoriNative()) syncNativeAuthSession(true, true);
+  }
+});
+window.addEventListener('beforeunload', () => {
+  lockToNotes();
+  if (fb.live) fbSetPresence(false);
+});
 /* =====================================================================
 13. BOOTSTRAP ON LOAD (+ BLOCK #11 EARLY NATIVE FCM FETCH!)
 ===================================================================== */
@@ -6655,7 +6682,14 @@ window.addEventListener('beforeunload', () => { if (fb.live) fbSetPresence(false
         if (cs) { cs.classList.remove('active'); cs.style.display = 'none'; cs.style.opacity = '0'; }
         if (ns) ns.classList.remove('unlocked');
       } catch (_) {}
-      window.addEventListener('load', () => {
+      try {
+  document.body.classList.remove('chat-unlocked');
+  const _cs = document.getElementById('chat-screen');
+  const _ns = document.getElementById('notes-screen');
+  if (_cs) { _cs.classList.remove('active'); _cs.style.display = 'none'; _cs.style.opacity = '0'; _cs.style.visibility = 'hidden'; }
+  if (_ns) _ns.classList.remove('unlocked');
+} catch (_) {}
+window.addEventListener('load', () => {
 
 applyTheme(state.theme, null, false);
 applyEyeShield(state.eyeWarm, state.eyeDim, false);
