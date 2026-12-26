@@ -36,9 +36,10 @@ jobs:
 
       - name: Prepare web assets and Capacitor config
         run: |
+          set -e
           mkdir -p www
           if [ -n "$DORI_WEB_URL" ]; then
-            echo '<!DOCTYPE html><html><body style="font-family:sans-serif;padding:24px;background:#f5f7f6;"><h3>Dori</h3><p>Check internet connection and reopen.</p></body></html>' > www/index.html
+            printf '%s\n' '<!DOCTYPE html><html><body style="font-family:sans-serif;padding:24px;background:#fdf9f1;color:#3c2f29;"><h3>Dori</h3><p>Check internet connection and reopen.</p></body></html>' > www/index.html
           else
             cp index.html www/index.html
             for f in manifest.json sw.js icon-192.png icon-512.png; do
@@ -46,39 +47,40 @@ jobs:
             done
           fi
 
-          node -e "
-            const fs = require('fs');
-            fs.writeFileSync('package.json', JSON.stringify({
-              name: 'dori-app',
-              version: '1.0.0',
-              private: true,
-              dependencies: {
-                '@capacitor/core': '6.2.0',
-                '@capacitor/android': '6.2.0'
-              },
-              devDependencies: {
-                '@capacitor/cli': '6.2.0'
-              }
-            }, null, 2));
-
-            const webUrl = (process.env.DORI_WEB_URL || '').trim();
-            const cfg = {
-              appId: 'com.bionotes.shortnotes',
-              appName: 'Dori',
-              webDir: 'www',
-              android: {
-                allowMixedContent: false,
-                captureInput: true
-              }
-            };
-            if (webUrl) {
-              cfg.server = {
-                url: webUrl,
-                cleartext: false
-              };
+          node <<'EOF'
+          const fs = require('fs');
+          fs.writeFileSync('package.json', JSON.stringify({
+            name: 'dori-app',
+            version: '1.0.0',
+            private: true,
+            dependencies: {
+              '@capacitor/core': '6.2.0',
+              '@capacitor/android': '6.2.0'
+            },
+            devDependencies: {
+              '@capacitor/cli': '6.2.0'
             }
-            fs.writeFileSync('capacitor.config.json', JSON.stringify(cfg, null, 2));
-          "
+          }, null, 2));
+
+          const webUrl = (process.env.DORI_WEB_URL || '').trim();
+          const cfg = {
+            appId: 'com.bionotes.shortnotes',
+            appName: 'Dori',
+            webDir: 'www',
+            android: {
+              allowMixedContent: false,
+              captureInput: true,
+              backgroundColor: '#FDF9F1'
+            }
+          };
+          if (webUrl) {
+            cfg.server = {
+              url: webUrl,
+              cleartext: false
+            };
+          }
+          fs.writeFileSync('capacitor.config.json', JSON.stringify(cfg, null, 2));
+          EOF
 
       - name: Install Capacitor 6 dependencies
         run: npm install --no-audit --no-fund
@@ -88,11 +90,12 @@ jobs:
 
       - name: Inject optional google-services.json
         run: |
+          set -e
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            if echo "$GOOGLE_SERVICES_JSON" | grep -q '"project_info"'; then
+            if printf '%s' "$GOOGLE_SERVICES_JSON" | grep -q '"project_info"'; then
               printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
             else
-              echo "$GOOGLE_SERVICES_JSON" | base64 -d > android/app/google-services.json
+              printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '\r\n ' | base64 -d > android/app/google-services.json
             fi
             echo "google-services.json configured"
           else
@@ -102,8 +105,9 @@ jobs:
       - name: Inject optional release keystore
         id: ks
         run: |
+          set -e
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > android/app/release.keystore
             echo "has_keystore=1" >> "$GITHUB_OUTPUT"
             echo "Release keystore configured"
           else
@@ -115,6 +119,7 @@ jobs:
         env:
           HAS_KEYSTORE: ${{ steps.ks.outputs.has_keystore }}
         run: |
+          set -e
           if [ ! -f native/capacitor-patch.mjs ]; then
             PATCH_FILE=$(find . -maxdepth 2 -not -path './node_modules/*' -not -path './android/*' -not -path './.git/*' -not -path './www/*' -name '*capacitor-patch*' | head -n 1)
             echo "Found patch file: [$PATCH_FILE]"
@@ -133,6 +138,7 @@ jobs:
             fi
           fi
           ls -la native
+          node --check native/capacitor-patch.mjs
           node native/capacitor-patch.mjs
 
       - name: Sync Capacitor Android
@@ -142,6 +148,7 @@ jobs:
         env:
           HAS_KEYSTORE: ${{ steps.ks.outputs.has_keystore }}
         run: |
+          set -e
           cd android
           chmod +x gradlew
           if [ "$HAS_KEYSTORE" = "1" ]; then
